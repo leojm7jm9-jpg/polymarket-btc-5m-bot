@@ -70,21 +70,23 @@ class SpotFairValueStrategy(BaseStrategy):
     def evaluate(self, ctx: StrategyContext) -> StrategyDecision:
         elapsed = ctx.window.elapsed_seconds(ctx.now)
         remaining = ctx.window.remaining_seconds(ctx.now)
-        if elapsed < self.open_warmup_sec or remaining <= self.cooldown_sec:
-            return StrategyDecision()
+        if elapsed < self.open_warmup_sec:
+            return self._skip(f"warmup({elapsed:.0f}/{self.open_warmup_sec:.0f}s)")
+        if remaining <= self.cooldown_sec:
+            return self._skip("end_cooldown")
 
         if self._entries_count.get(ctx.window.slug, 0) >= self.max_entries_per_window:
-            return StrategyDecision()
+            return self._skip("max_entries")
 
         if self._attempts_count.get(ctx.window.slug, 0) >= self.max_attempts_per_window:
-            return StrategyDecision()
+            return self._skip("max_attempts")
 
         last_ts = self._last_entry_ts.get(ctx.window.slug)
         if last_ts is not None and (ctx.now - last_ts) < self.reentry_cooldown_sec:
-            return StrategyDecision()
+            return self._skip("reentry_cooldown")
 
         if abs(ctx.btc.delta_pct) < self.min_delta_pct:
-            return StrategyDecision()
+            return self._skip(f"delta<{self.min_delta_pct*100:.2f}%")
 
         effective_cap = (
             min(ctx.max_per_window_usd, self.max_window_spend_usd)
@@ -93,7 +95,7 @@ class SpotFairValueStrategy(BaseStrategy):
         )
         budget_left = effective_cap - ctx.position.total_spent
         if budget_left < 1.0:
-            return StrategyDecision()
+            return self._skip("budget<1")
 
         fair_up = estimate_up_probability(ctx.btc, ctx.window, ctx.now, z_scale=self.z_scale)
         fair_down = 1.0 - fair_up
@@ -119,7 +121,7 @@ class SpotFairValueStrategy(BaseStrategy):
                 candidates.append((net_edge, side, best_ask, fair_p))
 
         if not candidates:
-            return StrategyDecision()
+            return self._skip("no_edge_or_filter")
 
         candidates.sort(key=lambda item: item[0], reverse=True)
         net_edge, best_side, best_ask, fair_p = candidates[0]
@@ -140,21 +142,21 @@ class SpotFairValueStrategy(BaseStrategy):
         if shares * unit_cost > budget_left:
             shares = round(budget_left / unit_cost, 2)
         if shares < min_shares:
-            return StrategyDecision()
+            return self._skip("cap_below_min")
 
         # Verify multi-level orderbook depth & VWAP slippage
         filled, vwap = book.simulate_buy_depth(shares)
         if filled < min_shares or vwap <= 0.0 or vwap > self.max_ask + 1e-9:
-            return StrategyDecision()
+            return self._skip("depth_vwap_fail")
 
         vwap_fee = taker_fee_per_share(vwap, ctx.window.fee_schedule)
         vwap_edge = fair_p - (vwap + vwap_fee)
         if vwap_edge < self.min_net_edge or vwap_edge > self.max_net_edge:
-            return StrategyDecision()
+            return self._skip("vwap_edge_fail")
 
         shares = round(min(shares, filled), 2)
         if shares < min_shares:
-            return StrategyDecision()
+            return self._skip("depth_below_min")
 
         max_fair_px = fair_p - vwap_fee - self.min_net_edge
         headroom_px = min(vwap + 2.0 * ctx.window.tick_size, max_fair_px)
@@ -167,8 +169,9 @@ class SpotFairValueStrategy(BaseStrategy):
         max_budget_shares = math.floor((budget_left / limit_unit_cost) * 100.0) / 100.0
         shares = round(min(shares, max_budget_shares), 2)
         if shares < min_shares:
-            return StrategyDecision()
+            return self._skip("cap_below_min")
 
+        self.last_skip_reason = "SIGNAL"
         self._last_entry_ts[ctx.window.slug] = ctx.now
         self._entries_count[ctx.window.slug] = self._entries_count.get(ctx.window.slug, 0) + 1
         self._attempts_count[ctx.window.slug] = self._attempts_count.get(ctx.window.slug, 0) + 1

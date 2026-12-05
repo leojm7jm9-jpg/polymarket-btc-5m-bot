@@ -88,6 +88,11 @@ class BaseStrategy(ABC):
     """Abstract interface implemented by every 5-minute BTC strategy."""
 
     name: str = "base"
+    last_skip_reason: str = ""
+
+    def _skip(self, reason: str) -> StrategyDecision:
+        self.last_skip_reason = reason
+        return StrategyDecision()
 
     @abstractmethod
     def evaluate(self, ctx: StrategyContext) -> StrategyDecision:

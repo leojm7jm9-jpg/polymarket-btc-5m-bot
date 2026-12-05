@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import datetime, timezone
+import json
 import logging
 import math
+import os
+from pathlib import Path
 import time
 from typing import Any
 
@@ -78,6 +81,7 @@ class BotRunner:
         self.audit = AuditLogger("logs")
         self._audit_attempt_counts: dict[tuple[str, str], int] = {}
         self._audit_exchange_health: dict[str, dict[str, dict[str, float | int]]] = {}
+        self._last_status_write_ts: float = 0.0
         # Gamma usually resolves within ~1 minute; keep polling well beyond that before any fallback.
         self.resolution_poll_sec: float = 10.0
         self.resolution_max_wait_sec: float = 900.0
@@ -343,6 +347,8 @@ class BotRunner:
                                             current_window.slug, filled=isinstance(res, Fill), now=now
                                         )
 
+                    self._write_live_status(current_window.slug, now)
+
                 if live is not None and dashboard is not None:
                     resting_map = {
                         s.name: self.engine.get_resting(s.name, current_window.slug)
@@ -448,6 +454,32 @@ class BotRunner:
             if isinstance(self.engine, PaperExecutionEngine):
                 self.engine.settle_window(window, winner, now)
             self._emit_round_audit(window, close_snapshot, winner)
+
+    def _write_live_status(self, window_slug: str, now: float) -> None:
+        if (now - self._last_status_write_ts) < 2.0:
+            return
+        self._last_status_write_ts = now
+        try:
+            data_dir = Path(self.config.db_path).resolve().parent
+            data_dir.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "updated_at": round(now, 3),
+                "window_slug": window_slug,
+                "strategies": {
+                    s.name: {
+                        "halted": bool(self.states[s.name].halted),
+                        "halt_reason": self.states[s.name].halt_reason,
+                        "last_skip_reason": getattr(s, "last_skip_reason", ""),
+                    }
+                    for s in self.strategies
+                },
+            }
+            tmp_path = data_dir / "live_status.json.tmp"
+            out_path = data_dir / "live_status.json"
+            tmp_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp_path, out_path)
+        except Exception as exc:
+            logger.debug("live_status.json write skipped: %s", exc)
 
     def _classify_taker_status(self, res: Any) -> str:
         if isinstance(res, Fill):

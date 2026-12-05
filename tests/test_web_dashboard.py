@@ -216,7 +216,8 @@ def test_build_dashboard_payload_and_path_validation(tmp_path: Path) -> None:
     assert "spot_fv_aggressive" in lb_by_name
     assert "spot_fv_balanced" in lb_by_name
     assert "spot_fv_active" in lb_by_name
-    assert "daily_pnl" in sf and "halted" in sf
+    assert "daily_pnl" in sf and "halted" in sf and "last_skip_reason" in sf
+    assert "calibration" in payload and "buckets" in payload["calibration"]
     assert sf["halted"] is False
     assert len(payload["equity_curves"]["spot_fv"]) == 2
     assert payload["equity_curves"]["spot_fv"][-1]["cum_pnl"] == 2.7

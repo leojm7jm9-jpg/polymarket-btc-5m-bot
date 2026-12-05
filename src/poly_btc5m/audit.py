@@ -362,6 +362,77 @@ def compute_audit_report(
     }
 
 
+def compute_calibration_bins(
+    signals: list[dict[str, Any]],
+    rounds: list[dict[str, Any]],
+    bin_width: float = 0.05,
+) -> dict[str, Any]:
+    """Compute 5%-bin predicted-vs-actual calibration and ghost-order summary for the Web UI."""
+    rounds_by_id: dict[str, dict[str, Any]] = {}
+    for r in rounds:
+        rid = r.get("round_id") or r.get("market_slug")
+        if rid:
+            rounds_by_id[str(rid)] = r
+
+    status_counts: dict[str, int] = defaultdict(int)
+    all_items: list[tuple[bool, float]] = []
+    bins_map: dict[int, list[tuple[bool, float]]] = defaultdict(list)
+
+    for s in signals:
+        st = str(s.get("status") or "")
+        if st:
+            status_counts[st] += 1
+        if st != "FILLED" or s.get("p_hat") is None:
+            continue
+        rid = str(s.get("round_id") or s.get("market_slug") or "")
+        rnd = rounds_by_id.get(rid)
+        if not rnd or not rnd.get("polymarket_winner"):
+            continue
+        p_hat = max(0.0, min(0.9999, float(s["p_hat"])))
+        won = str(s.get("side", "")) == str(rnd["polymarket_winner"])
+        all_items.append((won, p_hat))
+        b_idx = int((p_hat + 1e-9) / bin_width)
+        bins_map[b_idx].append((won, p_hat))
+
+    step_pct = int(round(bin_width * 100))
+    buckets: list[dict[str, Any]] = []
+    for b_idx in sorted(bins_map):
+        items = bins_map[b_idx]
+        lo = b_idx * step_pct
+        hi = lo + step_pct
+        avg_p = sum(p for _, p in items) / len(items)
+        actual_wr = sum(1.0 if y else 0.0 for y, _ in items) / len(items)
+        buckets.append(
+            {
+                "bucket": f"{lo}-{hi}%",
+                "count": len(items),
+                "avg_p_hat": round(avg_p, 4),
+                "actual_win_rate": round(actual_wr, 4),
+                "drift": round(actual_wr - avg_p, 4),
+            }
+        )
+
+    summary = _calibration_stats(all_items)
+    return {
+        "buckets": buckets,
+        "summary": {
+            "total_filled": summary["count"],
+            "actual_win_rate": round(summary["actual_win_rate"], 4) if summary["actual_win_rate"] is not None else None,
+            "avg_p_hat": round(summary["avg_p_hat"], 4) if summary["avg_p_hat"] is not None else None,
+            "drift": round(summary["drift"], 4) if summary["drift"] is not None else None,
+            "brier": round(summary["brier"], 4) if summary["brier"] is not None else None,
+            "log_loss": round(summary["log_loss"], 4) if summary["log_loss"] is not None else None,
+        },
+        "status_counts": {
+            "FILLED": status_counts.get("FILLED", 0),
+            "UNFILLED_SLIPPED": status_counts.get("UNFILLED_SLIPPED", 0),
+            "REJECTED_KNIFE": status_counts.get("REJECTED_KNIFE", 0),
+            "REJECTED_REVERSAL": status_counts.get("REJECTED_REVERSAL", 0),
+            "REJECTED_OTHER": status_counts.get("REJECTED_OTHER", 0),
+        },
+    }
+
+
 def _fmt_pct(val: float | None) -> str:
     return "-" if val is None else f"{val * 100:.1f}%"
 

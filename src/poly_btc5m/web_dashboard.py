@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from poly_btc5m.audit import compute_calibration_bins, load_jsonl
 from poly_btc5m.config import BotConfig
 from poly_btc5m.feeds.btc_spot import BtcSpotFeed
 from poly_btc5m.feeds.clob_ws import ClobOrderBookFeed
@@ -36,6 +37,36 @@ DEFAULT_ACTIVE_STRATEGIES = (
 
 _BOT_CHECK_CACHE: dict[str, Any] = {"ts": 0.0, "running": False}
 _BOT_CHECK_LOCK = threading.Lock()
+_CAL_CACHE: dict[str, Any] = {"ts": 0.0, "key": "", "data": None}
+_CAL_LOCK = threading.Lock()
+
+
+def _load_calibration_cached(data_dir: Path) -> dict[str, Any]:
+    logs_dir = Path(data_dir).resolve().parent / "logs"
+    key = str(logs_dir)
+    now = time.time()
+    with _CAL_LOCK:
+        if _CAL_CACHE["data"] is not None and _CAL_CACHE["key"] == key and (now - float(_CAL_CACHE["ts"])) < 5.0:
+            return dict(_CAL_CACHE["data"])
+    sigs = load_jsonl(logs_dir / "audit_signals.jsonl")
+    rnds = load_jsonl(logs_dir / "audit_rounds.jsonl")
+    cal = compute_calibration_bins(sigs, rnds, bin_width=0.05)
+    with _CAL_LOCK:
+        _CAL_CACHE["ts"] = now
+        _CAL_CACHE["key"] = key
+        _CAL_CACHE["data"] = cal
+    return cal
+
+
+def _read_live_status(data_dir: Path) -> dict[str, Any]:
+    p = Path(data_dir) / "live_status.json"
+    if not p.exists():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
 
 
 def _is_bot_running() -> bool:
@@ -660,6 +691,9 @@ def build_dashboard_payload(
             if is_following_active:
                 strat_names.update(DEFAULT_ACTIVE_STRATEGIES)
 
+            live_status = _read_live_status(Path(data_dir))
+            live_strats = live_status.get("strategies") if isinstance(live_status.get("strategies"), dict) else {}
+
             for sname in strat_names:
                 sr = settlement_agg.get(sname)
                 rounds = int(sr["rounds"] or 0) if sr is not None else 0
@@ -682,6 +716,8 @@ def build_dashboard_payload(
                     {"up_shares": 0.0, "down_shares": 0.0, "cost": 0.0},
                 )
                 cash = cfg_bankroll + net_pnl - open_pos["cost"]
+                st_live = live_strats.get(sname) if isinstance(live_strats.get(sname), dict) else {}
+                skip_reason = str(st_live.get("last_skip_reason") or "")
                 leaderboard.append(
                     {
                         "strategy_name": sname,
@@ -700,6 +736,7 @@ def build_dashboard_payload(
                         "cash": round(cash, 2),
                         "daily_pnl": round(daily_pnl, 2),
                         "halted": halted,
+                        "last_skip_reason": skip_reason,
                         "open_pos": open_pos,
                     }
                 )
@@ -740,6 +777,7 @@ def build_dashboard_payload(
         "recent_windows": recent_windows,
         "recent_fills": recent_fills,
         "recent_settlements": recent_settlements,
+        "calibration": _load_calibration_cached(Path(data_dir)),
     }
 
 
@@ -1005,6 +1043,29 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="card">
+    <div class="card-title">
+      <span>模型校準分桶 (5% Bins) &amp; 幽靈單統計</span>
+      <span id="cal-summary" class="mono muted">-</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>預測勝率區間</th>
+            <th class="num">成交筆數</th>
+            <th class="num">平均預測 p_hat</th>
+            <th class="num">實際勝率</th>
+            <th class="num">漂移 (實際-預測)</th>
+          </tr>
+        </thead>
+        <tbody id="cal-body">
+          <tr><td colspan="5" class="muted">尚無審計校準資料</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <div class="grid-2">
     <div class="card">
       <div class="card-title">
@@ -1253,7 +1314,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const pfStr = r.profit_factor >= 99 ? "INF" : r.profit_factor.toFixed(2);
           const posStr = `${r.open_pos.up_shares.toFixed(1)} / ${r.open_pos.down_shares.toFixed(1)}`;
           const haltBadge = r.halted ? ' <span class="pill down" title="今日已觸發日止損">HALTED</span>' : '';
-          const dayNote = typeof r.daily_pnl === "number" ? `<div class="muted" style="font-size:11px;">UTC今日: ${fmtSigned(r.daily_pnl)}</div>` : "";
+          const skipTag = r.last_skip_reason ? ` · 狀態:${r.last_skip_reason}` : '';
+          const dayNote = typeof r.daily_pnl === "number" ? `<div class="muted" style="font-size:11px;">UTC今日: ${fmtSigned(r.daily_pnl)}${skipTag}</div>` : "";
           return `<tr>
             <td class="mono"><b>${r.strategy_name}</b>${haltBadge}${dayNote}</td>
             <td class="num mono">$${r.cash.toFixed(2)}</td>
@@ -1320,6 +1382,26 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </tr>`;
         }).join("")
       : '<tr><td colspan="7" class="muted">尚無結算紀錄</td></tr>';
+
+    // Calibration 5% bins
+    const cal = data.calibration || {};
+    const csum = cal.summary || {};
+    const sc = cal.status_counts || {};
+    const brierStr = csum.brier !== null && csum.brier !== undefined ? csum.brier.toFixed(4) : "-";
+    $("cal-summary").textContent = `Brier: ${brierStr} | 成交: ${sc.FILLED || 0} | 滑價漏單: ${sc.UNFILLED_SLIPPED || 0} | 防接飛刀: ${sc.REJECTED_KNIFE || 0} | 反轉撤單: ${sc.REJECTED_REVERSAL || 0}`;
+    const cbuckets = cal.buckets || [];
+    $("cal-body").innerHTML = cbuckets.length
+      ? cbuckets.map((b) => {
+          const dCls = b.drift > 0 ? "pos" : (b.drift < 0 ? "neg" : "");
+          return `<tr>
+            <td class="mono">${b.bucket}</td>
+            <td class="num mono">${b.count}</td>
+            <td class="num mono">${(b.avg_p_hat * 100).toFixed(1)}%</td>
+            <td class="num mono">${(b.actual_win_rate * 100).toFixed(1)}%</td>
+            <td class="num mono ${dCls}">${(b.drift >= 0 ? "+" : "") + (b.drift * 100).toFixed(1)}%</td>
+          </tr>`;
+        }).join("")
+      : '<tr><td colspan="5" class="muted">尚無審計校準資料</td></tr>';
 
     $("last-sync").textContent = "更新 " + fmtTime(meta.server_time || Date.now() / 1000);
   }
@@ -1439,6 +1521,15 @@ class WebDashboardServer:
                         HTTPStatus.OK,
                         "text/html; charset=utf-8",
                         DASHBOARD_HTML.encode("utf-8"),
+                    )
+                    return
+
+                if parsed.path == "/api/calibration":
+                    cal_payload = _load_calibration_cached(parent.data_dir)
+                    self._send_bytes(
+                        HTTPStatus.OK,
+                        "application/json; charset=utf-8",
+                        json.dumps(cal_payload, ensure_ascii=False).encode("utf-8"),
                     )
                     return
 

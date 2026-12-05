@@ -221,6 +221,13 @@ def test_compute_audit_report_ghost_oracle_buckets_calibration() -> None:
     assert cal["actual_win_rate"] == pytest.approx(2 / 3)
     assert cal["avg_p_hat"] == pytest.approx((0.65 + 0.70 + 0.55) / 3)
 
+    from poly_btc5m.audit import compute_calibration_bins
+
+    bins_rep = compute_calibration_bins(signals, rounds, bin_width=0.05)
+    assert bins_rep["summary"]["total_filled"] == 3
+    assert bins_rep["status_counts"]["UNFILLED_SLIPPED"] == 1
+    assert len(bins_rep["buckets"]) == 3
+
     md = format_audit_markdown(rep)
     assert "## 1. 成交單 vs. 幽靈單" in md
     assert "## 2. 預言機基差與翻盤率統計" in md
