@@ -8,6 +8,7 @@ __pycache__/
 *.db-shm
 *.db.bak
 data/*_cache.json
+data/live_status.json
 logs/
 *.csv
 .DS_Store
