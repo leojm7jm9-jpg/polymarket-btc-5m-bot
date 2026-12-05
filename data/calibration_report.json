@@ -1,0 +1,156 @@
+{
+  "days": 14,
+  "candles_count": 20161,
+  "total_windows": 4019,
+  "train_windows": 2813,
+  "oos_test_windows": 1206,
+  "oos_test_samples": 4824,
+  "model_0_baseline": {
+    "params": {
+      "lookback_min": 5,
+      "vol_floor": 0.00028,
+      "z_scale": 1.0
+    },
+    "oos_brier": 0.17817,
+    "oos_log_loss": 0.53292,
+    "oos_ece": 0.12473,
+    "reliability": [
+      {
+        "range": "0.50-0.55",
+        "n": 1338,
+        "pred_mean": 0.5244,
+        "actual_rate": 0.5927,
+        "gap": 0.0682
+      },
+      {
+        "range": "0.55-0.60",
+        "n": 1029,
+        "pred_mean": 0.5731,
+        "actual_rate": 0.7318,
+        "gap": 0.1587
+      },
+      {
+        "range": "0.60-0.65",
+        "n": 674,
+        "pred_mean": 0.6227,
+        "actual_rate": 0.8131,
+        "gap": 0.1903
+      },
+      {
+        "range": "0.65-0.70",
+        "n": 462,
+        "pred_mean": 0.6749,
+        "actual_rate": 0.8593,
+        "gap": 0.1844
+      },
+      {
+        "range": "0.70-0.80",
+        "n": 602,
+        "pred_mean": 0.7429,
+        "actual_rate": 0.8937,
+        "gap": 0.1508
+      },
+      {
+        "range": "0.80-1.00",
+        "n": 719,
+        "pred_mean": 0.8958,
+        "actual_rate": 0.9555,
+        "gap": 0.0597
+      }
+    ]
+  },
+  "model_1_calibrated": {
+    "params": {
+      "lookback_min": 60,
+      "vol_floor": 0.00018,
+      "z_scale": 1.25
+    },
+    "oos_brier": 0.16274,
+    "oos_log_loss": 0.4942,
+    "oos_ece": 0.05972,
+    "reliability": [
+      {
+        "range": "0.50-0.55",
+        "n": 735,
+        "pred_mean": 0.5247,
+        "actual_rate": 0.5565,
+        "gap": 0.0318
+      },
+      {
+        "range": "0.55-0.60",
+        "n": 723,
+        "pred_mean": 0.5739,
+        "actual_rate": 0.6362,
+        "gap": 0.0624
+      },
+      {
+        "range": "0.60-0.65",
+        "n": 648,
+        "pred_mean": 0.6238,
+        "actual_rate": 0.716,
+        "gap": 0.0923
+      },
+      {
+        "range": "0.65-0.70",
+        "n": 536,
+        "pred_mean": 0.6746,
+        "actual_rate": 0.7873,
+        "gap": 0.1127
+      },
+      {
+        "range": "0.70-0.80",
+        "n": 748,
+        "pred_mean": 0.7486,
+        "actual_rate": 0.8382,
+        "gap": 0.0897
+      },
+      {
+        "range": "0.80-1.00",
+        "n": 1434,
+        "pred_mean": 0.9132,
+        "actual_rate": 0.9303,
+        "gap": 0.017
+      }
+    ]
+  },
+  "model_2_logistic": {
+    "weights": {
+      "w_z": 3.7661,
+      "w_mom_1m": -0.051,
+      "w_vol_regime": -0.0374
+    },
+    "oos_brier": 0.15883,
+    "oos_log_loss": 0.49731,
+    "oos_ece": 0.02769
+  },
+  "local_polymarket_replay": {
+    "unique_polymarket_windows": 359,
+    "coinbase_overlap_windows": 359,
+    "coinbase_gamma_agreement_pct": 89.97,
+    "matched_spot_fv_fills": 422,
+    "mom_agree": {
+      "n": 274,
+      "wins": 170,
+      "win_rate": 62.0,
+      "net_pnl": 294.76
+    },
+    "mom_disagree": {
+      "n": 148,
+      "wins": 54,
+      "win_rate": 36.5,
+      "net_pnl": -150.46
+    },
+    "calibrated_confirmed": {
+      "n": 310,
+      "wins": 188,
+      "win_rate": 60.6,
+      "net_pnl": 355.33
+    },
+    "calibrated_rejected": {
+      "n": 112,
+      "wins": 36,
+      "win_rate": 32.1,
+      "net_pnl": -211.04
+    }
+  }
+}

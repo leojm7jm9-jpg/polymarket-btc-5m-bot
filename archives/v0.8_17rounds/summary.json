@@ -1,0 +1,55 @@
+{
+  "version": "v0.8",
+  "status": "halted_at_17_rounds_daily_kill_switch",
+  "note": "v0.8 halted after 17 rounds when all strategies hit -$25 daily kill-switch; superseded by v0.9 (window_open=60s TWAP, reactive max(vol_5m, vol_60m)).",
+  "windows_total": 19,
+  "windows_resolved": 17,
+  "fills_count": 21,
+  "leaderboard": [
+    {
+      "strategy_name": "spot_fv_active",
+      "rounds": 5,
+      "wins": 1,
+      "win_rate": 0.2,
+      "gross_pnl": -25.0889956,
+      "total_fees": 0.7146064486068,
+      "net_pnl": -25.803602048606802,
+      "maker_fills": 0,
+      "taker_fills": 5,
+      "profit_factor": 0.1552129960173867,
+      "max_drawdown": 30.5445063986068,
+      "avg_win": 4.740904349999999,
+      "avg_loss": -7.6361265996517
+    },
+    {
+      "strategy_name": "spot_fv",
+      "rounds": 8,
+      "wins": 2,
+      "win_rate": 0.25,
+      "gross_pnl": -30.03129543,
+      "total_fees": 1.1652808913365464,
+      "net_pnl": -31.19657632133655,
+      "maker_fills": 0,
+      "taker_fills": 8,
+      "profit_factor": 0.2620688744494509,
+      "max_drawdown": 42.27572905,
+      "avg_win": 5.539576364331727,
+      "avg_loss": -7.045954841666667
+    },
+    {
+      "strategy_name": "spot_fv_balanced",
+      "rounds": 8,
+      "wins": 2,
+      "win_rate": 0.25,
+      "gross_pnl": -31.478507920000006,
+      "total_fees": 1.363997264900004,
+      "net_pnl": -32.842505184900006,
+      "maker_fills": 0,
+      "taker_fills": 8,
+      "profit_factor": 0.28230248602627844,
+      "max_drawdown": 45.7609292849,
+      "avg_win": 6.459212049999999,
+      "avg_loss": -7.626821547483334
+    }
+  ]
+}
