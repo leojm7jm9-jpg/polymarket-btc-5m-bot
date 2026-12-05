@@ -302,10 +302,12 @@ def test_spot_fv_active_ab_variant_and_loosened_late_sniper():
     d_act = active.evaluate(c65)
     assert len(d_act.orders_to_place) == 1
 
-    # Active tightened to max_ask=0.68: accepts up_ask=0.66 and blocks up_ask=0.75
+    # Active tightened to max_ask=0.65: accepts up_ask=0.60 and blocks up_ask=0.66 and up_ask=0.75
     active2 = SpotFairValueActiveStrategy()
+    c60_act = _ctx(btc_spot=95220.0, btc_open=95000.0, up_ask=0.60, down_ask=0.41, elapsed=150.0)
+    assert len(active2.evaluate(c60_act).orders_to_place) == 1
     c66 = _ctx(btc_spot=95270.0, btc_open=95000.0, up_ask=0.66, down_ask=0.35, elapsed=150.0)
-    assert len(active2.evaluate(c66).orders_to_place) == 1
+    assert active2.evaluate(c66).orders_to_place == []
     c75 = _ctx(btc_spot=95400.0, btc_open=95000.0, up_ask=0.75, down_ask=0.26, elapsed=150.0)
     assert active2.evaluate(c75).orders_to_place == []
 
@@ -380,13 +382,16 @@ def test_v092_aggressive_strategy_limit_budget_cap_and_retry_limit():
     from poly_btc5m.strategies import build_strategies
     from poly_btc5m.strategies.spot_fv_aggressive import SpotFairValueAggressiveStrategy
 
-    # Registry & aggressive early warmup (45s) + wide ask range
+    # Registry & aggressive v0.9.3 warmup (75s): 50s blocked, 80s fires
     built = build_strategies(["spot_fv_aggressive"])
     agg = built[0]
     assert isinstance(agg, SpotFairValueAggressiveStrategy)
     early_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=50.0)
     early_ctx = replace(early_ctx, btc=replace(early_ctx.btc, momentum_60s_pct=0.0004))
-    assert len(agg.evaluate(early_ctx).orders_to_place) == 1
+    assert agg.evaluate(early_ctx).orders_to_place == []
+    ok_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=80.0)
+    ok_ctx = replace(ok_ctx, btc=replace(ok_ctx.btc, momentum_60s_pct=0.0004))
+    assert len(agg.evaluate(ok_ctx).orders_to_place) == 1
 
     # Entry 2 with tight remaining budget ($3.32) must size against limit_price (not best_ask)
     # so RiskManager.validate_order never rejects with window_cap_exceeded
@@ -415,3 +420,67 @@ def test_v092_aggressive_strategy_limit_budget_cap_and_retry_limit():
         sf2.on_order_result(c.window.slug, filled=False, now=c.now)
     c4 = _ctx(btc_spot=95200.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=120.0)
     assert sf2.evaluate(c4).orders_to_place == []
+
+
+def test_v093_vol5m_storm_guard_and_sweet_spot_band():
+    from dataclasses import replace
+
+    from poly_btc5m.strategies.spot_fv_aggressive import SpotFairValueAggressiveStrategy
+
+    ctrl = SpotFairValueStrategy()
+    act = SpotFairValueActiveStrategy()
+    bal = SpotFairValueBalancedStrategy()
+    agg = SpotFairValueAggressiveStrategy()
+
+    base_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=120.0)
+    base_ctx = replace(base_ctx, btc=replace(base_ctx.btc, momentum_60s_pct=0.0004))
+
+    # 1. Storm guard: vol_5m >= 0.00045 blocks all 3 guarded variants while control spot_fv still trades
+    storm_ctx = replace(base_ctx, btc=replace(base_ctx.btc, vol_5m_per_sqrt_sec=0.00050))
+    assert len(ctrl.evaluate(storm_ctx).orders_to_place) == 1
+    for s in (act, bal, agg):
+        assert s.evaluate(storm_ctx).orders_to_place == []
+        assert s.last_skip_reason.startswith("vol_5m_storm(")
+
+    # 2. Calm regime: vol_5m < 0.00045 allows all 3 guarded variants in [0.45, 0.65]
+    calm_ctx = replace(base_ctx, btc=replace(base_ctx.btc, vol_5m_per_sqrt_sec=0.00035))
+    for s in (
+        SpotFairValueActiveStrategy(),
+        SpotFairValueBalancedStrategy(),
+        SpotFairValueAggressiveStrategy(),
+    ):
+        assert len(s.evaluate(calm_ctx).orders_to_place) == 1
+
+    # 3. Sweet-spot price band [0.45, 0.65]: <0.45 and >0.65 blocked on guarded variants, allowed on control
+    low_ctx = _ctx(btc_spot=95080.0, btc_open=95000.0, up_ask=0.42, down_ask=0.59, elapsed=120.0)
+    low_ctx = replace(
+        low_ctx,
+        btc=replace(low_ctx.btc, momentum_60s_pct=0.0004, vol_5m_per_sqrt_sec=0.00030),
+    )
+    assert len(SpotFairValueStrategy().evaluate(low_ctx).orders_to_place) == 1
+    assert SpotFairValueActiveStrategy().evaluate(low_ctx).orders_to_place == []
+    assert SpotFairValueBalancedStrategy().evaluate(low_ctx).orders_to_place == []
+    assert SpotFairValueAggressiveStrategy().evaluate(low_ctx).orders_to_place == []
+
+    high_ctx = _ctx(btc_spot=95270.0, btc_open=95000.0, up_ask=0.66, down_ask=0.35, elapsed=150.0)
+    high_ctx = replace(
+        high_ctx,
+        btc=replace(high_ctx.btc, momentum_60s_pct=0.0004, vol_5m_per_sqrt_sec=0.00030),
+    )
+    assert len(SpotFairValueStrategy().evaluate(high_ctx).orders_to_place) == 1
+    assert SpotFairValueActiveStrategy().evaluate(high_ctx).orders_to_place == []
+    assert SpotFairValueBalancedStrategy().evaluate(high_ctx).orders_to_place == []
+    assert SpotFairValueAggressiveStrategy().evaluate(high_ctx).orders_to_place == []
+
+    # 4. Underdog floor: min_fair_prob=0.52 blocks fair_p < 0.52 even if ask is cheap (0.45)
+    underdog_ctx = _ctx(btc_spot=95050.0, btc_open=95000.0, up_ask=0.45, down_ask=0.56, elapsed=100.0)
+    underdog_ctx = replace(
+        underdog_ctx,
+        btc=replace(
+            underdog_ctx.btc,
+            realized_vol_per_sqrt_sec=0.0012,
+            momentum_60s_pct=0.0004,
+            vol_5m_per_sqrt_sec=0.00030,
+        ),
+    )
+    assert SpotFairValueActiveStrategy().evaluate(underdog_ctx).orders_to_place == []

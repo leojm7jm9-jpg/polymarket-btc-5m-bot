@@ -162,6 +162,7 @@ class BtcSnapshot:
     basis_offset: float = 0.0
     binance_velocity_10s_pct: float = 0.0
     momentum_60s_pct: float = 0.0
+    vol_5m_per_sqrt_sec: float | None = None
 
     @property
     def delta_pct(self) -> float:

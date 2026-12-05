@@ -32,6 +32,8 @@ class SpotFairValueStrategy(BaseStrategy):
         z_scale: float = 1.0,
         require_momentum_agree: bool = False,
         momentum_contra_threshold: float = 0.0001,
+        max_vol_5m: float | None = None,
+        min_fair_prob: float | None = None,
     ) -> None:
         self.min_ask = min_ask
         self.max_ask = max_ask
@@ -49,6 +51,8 @@ class SpotFairValueStrategy(BaseStrategy):
         self.z_scale = z_scale
         self.require_momentum_agree = require_momentum_agree
         self.momentum_contra_threshold = momentum_contra_threshold
+        self.max_vol_5m = max_vol_5m
+        self.min_fair_prob = min_fair_prob
         self._last_entry_ts: dict[str, float] = {}
         self._entries_count: dict[str, int] = {}
         self._attempts_count: dict[str, int] = {}
@@ -88,6 +92,15 @@ class SpotFairValueStrategy(BaseStrategy):
         if abs(ctx.btc.delta_pct) < self.min_delta_pct:
             return self._skip(f"delta<{self.min_delta_pct*100:.2f}%")
 
+        if (
+            self.max_vol_5m is not None
+            and ctx.btc.vol_5m_per_sqrt_sec is not None
+            and ctx.btc.vol_5m_per_sqrt_sec >= self.max_vol_5m
+        ):
+            return self._skip(
+                f"vol_5m_storm({ctx.btc.vol_5m_per_sqrt_sec:.5f}>={self.max_vol_5m:.5f})"
+            )
+
         effective_cap = (
             min(ctx.max_per_window_usd, self.max_window_spend_usd)
             if self.max_window_spend_usd is not None
@@ -114,6 +127,8 @@ class SpotFairValueStrategy(BaseStrategy):
                 continue
             best_ask = book.best_ask
             if best_ask is None or best_ask < self.min_ask - 1e-9 or best_ask > self.max_ask + 1e-9:
+                continue
+            if self.min_fair_prob is not None and fair_p < self.min_fair_prob - 1e-9:
                 continue
             fee_ps = taker_fee_per_share(best_ask, ctx.window.fee_schedule)
             net_edge = fair_p - (best_ask + fee_ps)

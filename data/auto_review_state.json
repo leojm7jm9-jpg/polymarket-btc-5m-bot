@@ -1,7 +1,7 @@
 {
   "active_db": "data/v09_paper.db",
-  "version": "v0.9.2",
-  "last_reviewed_rounds": 201,
+  "version": "v0.9.3",
+  "last_reviewed_rounds": 309,
   "review_interval_rounds": 100,
   "v03_retired": true
 }

@@ -235,6 +235,7 @@ class BtcSpotFeed:
             basis_offset=self._basis_offset,
             binance_velocity_10s_pct=self._compute_binance_velocity(now, lookback_sec=10.0),
             momentum_60s_pct=self._compute_momentum_60s(now),
+            vol_5m_per_sqrt_sec=self._compute_vol_5m(),
         )
 
     def _update_basis(self, binance_px: float, usd_px: float) -> float:
