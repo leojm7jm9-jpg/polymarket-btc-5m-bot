@@ -32,7 +32,9 @@ DEFAULT_ACTIVE_STRATEGIES = (
     "spot_fv_managed",
     "spot_fv_aggressive",
     "spot_fv_active",
+    "spot_fv_active_compound",
     "spot_fv_balanced",
+    "spot_fv_balanced_compound",
     "spot_fv",
 )
 
@@ -723,7 +725,8 @@ def build_dashboard_payload(
                 total_fees = _safe_float(sr["total_fees"]) if sr is not None else 0.0
                 net_pnl = _safe_float(sr["net_pnl"]) if sr is not None else 0.0
                 daily_pnl = _safe_float(sr["daily_pnl"]) if sr is not None else 0.0
-                halted = daily_pnl <= -cfg_daily_limit
+                st_live = live_strats.get(sname) if isinstance(live_strats.get(sname), dict) else {}
+                halted = bool(st_live["halted"]) if "halted" in st_live else (daily_pnl <= -cfg_daily_limit)
                 m_fills, t_fills = fill_counts.get(sname, (0, 0))
                 es = equity_stats.get(sname, {})
                 sum_win = es.get("sum_win", 0.0)
@@ -737,7 +740,6 @@ def build_dashboard_payload(
                     {"up_shares": 0.0, "down_shares": 0.0, "cost": 0.0},
                 )
                 cash = cfg_bankroll + net_pnl - open_pos["cost"]
-                st_live = live_strats.get(sname) if isinstance(live_strats.get(sname), dict) else {}
                 skip_reason = str(st_live.get("last_skip_reason") or "")
                 leaderboard.append(
                     {

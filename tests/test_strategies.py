@@ -562,3 +562,53 @@ def test_v094_spot_fv_managed_tp_and_ev_stop_loss():
     exited_ctx = replace(entry_ctx, position=WindowPosition(sell_proceeds=8.4))
     assert managed.evaluate(exited_ctx).orders_to_place == []
     assert managed.last_skip_reason == "exited_window"
+
+
+def test_v095_compounding_strategies_sizing_and_cap():
+    from dataclasses import replace
+
+    from poly_btc5m.config import BotConfig
+    from poly_btc5m.models import StrategyState
+    from poly_btc5m.risk import RiskManager
+    from poly_btc5m.strategies import build_strategies
+    from poly_btc5m.strategies.spot_fv_active import SpotFairValueActiveStrategy
+    from poly_btc5m.strategies.spot_fv_active_compound import SpotFairValueActiveCompoundStrategy
+    from poly_btc5m.strategies.spot_fv_balanced_compound import SpotFairValueBalancedCompoundStrategy
+
+    bal_comp = SpotFairValueBalancedCompoundStrategy()
+    act_comp = SpotFairValueActiveCompoundStrategy()
+    assert bal_comp.max_window_spend_usd is None
+    assert {s.name for s in build_strategies(["spot_fv_balanced_compound", "spot_fv_active_compound"])} == {
+        "spot_fv_balanced_compound",
+        "spot_fv_active_compound",
+    }
+
+    cfg = BotConfig()
+    risk = RiskManager(cfg)
+    base_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=80.0)
+    base_ctx = replace(
+        base_ctx,
+        btc=replace(base_ctx.btc, momentum_60s_pct=0.0004, vol_5m_per_sqrt_sec=0.00035),
+        available_cash=400.0,
+    )
+
+    st_fixed = StrategyState(name="spot_fv_active", initial_bankroll=200.0, cash_balance=400.0)
+    st_act = StrategyState(name="spot_fv_active_compound", initial_bankroll=200.0, cash_balance=400.0)
+    st_bal = StrategyState(name="spot_fv_balanced_compound", initial_bankroll=200.0, cash_balance=400.0)
+
+    dec_fixed = SpotFairValueActiveStrategy().evaluate(
+        replace(base_ctx, max_per_window_usd=risk.effective_max_per_window_usd("spot_fv_active", st_fixed))
+    )
+    dec_act = act_comp.evaluate(
+        replace(base_ctx, max_per_window_usd=risk.effective_max_per_window_usd("spot_fv_active_compound", st_act))
+    )
+    dec_bal = bal_comp.evaluate(
+        replace(base_ctx, max_per_window_usd=risk.effective_max_per_window_usd("spot_fv_balanced_compound", st_bal))
+    )
+
+    assert len(dec_fixed.orders_to_place) == 1
+    assert len(dec_act.orders_to_place) == 1
+    assert len(dec_bal.orders_to_place) == 1
+    assert dec_fixed.orders_to_place[0].shares * dec_fixed.orders_to_place[0].price <= 10.5
+    assert dec_act.orders_to_place[0].shares > dec_fixed.orders_to_place[0].shares
+    assert dec_bal.orders_to_place[0].shares * dec_bal.orders_to_place[0].price > 10.0

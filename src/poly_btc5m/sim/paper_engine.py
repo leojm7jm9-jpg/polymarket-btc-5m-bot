@@ -203,7 +203,8 @@ class PaperExecutionEngine:
             return None
 
         fee_ps = calculate_fee(1.0, fill_price, is_maker=False, schedule=window.fee_schedule)
-        budget_left = self.risk.config.max_per_window_usd - state.position_for(window.slug).total_spent
+        window_cap = self.risk.effective_max_per_window_usd(intent.strategy_name, state)
+        budget_left = window_cap - state.position_for(window.slug).total_spent
         if filled * (fill_price + fee_ps) > budget_left + 1e-6:
             filled = round(budget_left / (fill_price + fee_ps), 2)
             if filled < min_shares:

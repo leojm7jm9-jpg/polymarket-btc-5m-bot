@@ -264,7 +264,7 @@ class BotRunner:
                             position=state.position_for(current_window.slug),
                             resting_orders=resting,
                             available_cash=state.cash_balance - pending_notional,
-                            max_per_window_usd=self.config.max_per_window_usd,
+                            max_per_window_usd=self.risk.effective_max_per_window_usd(strat.name, state),
                             min_order_shares=self.config.min_order_shares,
                         )
                         decision = strat.evaluate(ctx)
@@ -478,6 +478,9 @@ class BotRunner:
                     s.name: {
                         "halted": bool(self.states[s.name].halted),
                         "halt_reason": self.states[s.name].halt_reason,
+                        "window_cap_usd": round(
+                            self.risk.effective_max_per_window_usd(s.name, self.states[s.name]), 2
+                        ),
                         "last_skip_reason": getattr(s, "last_skip_reason", ""),
                     }
                     for s in self.strategies

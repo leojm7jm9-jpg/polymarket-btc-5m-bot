@@ -346,6 +346,15 @@ class StrategyState:
     def win_rate(self) -> float:
         return (self.rounds_won / self.rounds_traded) if self.rounds_traded > 0 else 0.0
 
+    @property
+    def current_equity(self) -> float:
+        """Total equity (cash + unsettled open position net cost basis), invariant mid-window."""
+        open_net_cost = sum(
+            p.up_cost + p.down_cost + p.fees_paid - p.sell_proceeds
+            for p in self.positions.values()
+        )
+        return max(0.0, self.cash_balance + open_net_cost)
+
     def position_for(self, window_slug: str) -> WindowPosition:
         if window_slug not in self.positions:
             self.positions[window_slug] = WindowPosition()

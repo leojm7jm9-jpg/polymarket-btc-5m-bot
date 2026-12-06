@@ -32,6 +32,24 @@ class RiskManager:
     def __init__(self, config: BotConfig) -> None:
         self.config = config
 
+    def is_compounding(self, strategy_name: str) -> bool:
+        return strategy_name in self.config.compounding_rules
+
+    def effective_max_per_window_usd(self, strategy_name: str, state: StrategyState) -> float:
+        rule = self.config.compounding_rules.get(strategy_name)
+        if rule is None:
+            return self.config.max_per_window_usd
+        scaled = state.current_equity * rule.equity_pct
+        return round(min(rule.max_window_usd, max(rule.min_window_usd, scaled)), 2)
+
+    def _risk_scale(self, state: StrategyState) -> float:
+        rule = self.config.compounding_rules.get(state.name)
+        if rule is None:
+            return 1.0
+        ref_cap = max(1.0, state.initial_bankroll * rule.equity_pct)
+        eff_cap = self.effective_max_per_window_usd(state.name, state)
+        return max(0.5, eff_cap / ref_cap)
+
     def refresh_utc_day(self, state: StrategyState, now: float) -> None:
         """Reset daily loss tracking when UTC date rolls over."""
         day = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d")
@@ -43,12 +61,13 @@ class RiskManager:
                 state.halt_reason = ""
 
     def check_kill_switch(self, state: StrategyState, now: float) -> bool:
-        """Trigger halt if daily realized PnL hits -daily_loss_limit_usd."""
+        """Trigger halt if daily realized PnL hits -daily_loss_limit_usd (scaled for compounding)."""
         self.refresh_utc_day(state, now)
-        if state.daily_realized_pnl <= -abs(self.config.daily_loss_limit_usd):
+        hard_limit = abs(self.config.daily_loss_limit_usd) * self._risk_scale(state)
+        if state.daily_realized_pnl <= -hard_limit:
             state.halted = True
             state.halt_reason = (
-                f"daily_loss_limit ({state.daily_realized_pnl:.2f} <= -{self.config.daily_loss_limit_usd:.2f})"
+                f"daily_loss_limit ({state.daily_realized_pnl:.2f} <= -{hard_limit:.2f})"
             )
             return True
         return state.halted
@@ -118,13 +137,14 @@ class RiskManager:
             )
 
         pos = state.position_for(window.slug)
+        window_cap = self.effective_max_per_window_usd(intent.strategy_name, state)
         window_committed = pos.total_spent + pending_notional + new_cash_needed
-        if window_committed > self.config.max_per_window_usd + 1e-6:
+        if window_committed > window_cap + 1e-6:
             return RiskDecision(
                 approved=False,
                 reason=(
                     f"window_cap_exceeded ({window_committed:.2f} > "
-                    f"{self.config.max_per_window_usd:.2f})"
+                    f"{window_cap:.2f})"
                 ),
             )
 

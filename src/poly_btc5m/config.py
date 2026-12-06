@@ -9,6 +9,24 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 
+class CompoundingRule(BaseModel):
+    """Capped equity-proportional per-window sizing rule for compounding A/B strategies."""
+
+    equity_pct: float = Field(gt=0.0, le=0.25)
+    min_window_usd: float = Field(default=5.0, gt=0.0)
+    max_window_usd: float = Field(default=25.0, gt=0.0)
+
+
+DEFAULT_COMPOUNDING_RULES: dict[str, CompoundingRule] = {
+    "spot_fv_balanced_compound": CompoundingRule(
+        equity_pct=0.04, min_window_usd=5.0, max_window_usd=20.0
+    ),
+    "spot_fv_active_compound": CompoundingRule(
+        equity_pct=0.05, min_window_usd=5.0, max_window_usd=25.0
+    ),
+}
+
+
 class BotConfig(BaseModel):
     """Runtime configuration with strict paper/live defaults."""
 
@@ -22,9 +40,14 @@ class BotConfig(BaseModel):
             "spot_fv_managed",
             "spot_fv_aggressive",
             "spot_fv_active",
+            "spot_fv_active_compound",
             "spot_fv_balanced",
+            "spot_fv_balanced_compound",
             "spot_fv",
         ]
+    )
+    compounding_rules: dict[str, CompoundingRule] = Field(
+        default_factory=lambda: dict(DEFAULT_COMPOUNDING_RULES)
     )
     db_path: str = "data/trades.db"
     loop_interval_sec: float = Field(default=1.0, ge=0.2)
@@ -48,7 +71,7 @@ class BotConfig(BaseModel):
 
         raw_strats = os.getenv(
             "STRATEGIES",
-            "spot_fv_managed,spot_fv_aggressive,spot_fv_active,spot_fv_balanced,spot_fv",
+            "spot_fv_managed,spot_fv_aggressive,spot_fv_active,spot_fv_active_compound,spot_fv_balanced,spot_fv_balanced_compound,spot_fv",
         )
         strategies = [s.strip() for s in raw_strats.split(",") if s.strip()]
 

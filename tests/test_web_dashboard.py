@@ -216,7 +216,9 @@ def test_build_dashboard_payload_and_path_validation(tmp_path: Path) -> None:
     assert "spot_fv_managed" in lb_by_name
     assert "spot_fv_aggressive" in lb_by_name
     assert "spot_fv_balanced" in lb_by_name
+    assert "spot_fv_balanced_compound" in lb_by_name
     assert "spot_fv_active" in lb_by_name
+    assert "spot_fv_active_compound" in lb_by_name
     assert payload["recent_fills"][0]["action"] == "BUY"
     assert "daily_pnl" in sf and "halted" in sf and "last_skip_reason" in sf
     assert "calibration" in payload and "buckets" in payload["calibration"]

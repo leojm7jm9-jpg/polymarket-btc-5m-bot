@@ -10,8 +10,10 @@ from poly_btc5m.strategies.lead_lag_burst import LeadLagBurstStrategy
 from poly_btc5m.strategies.maker_quote import MakerQuoteStrategy
 from poly_btc5m.strategies.spot_fv import SpotFairValueStrategy
 from poly_btc5m.strategies.spot_fv_active import SpotFairValueActiveStrategy
+from poly_btc5m.strategies.spot_fv_active_compound import SpotFairValueActiveCompoundStrategy
 from poly_btc5m.strategies.spot_fv_aggressive import SpotFairValueAggressiveStrategy
 from poly_btc5m.strategies.spot_fv_balanced import SpotFairValueBalancedStrategy
+from poly_btc5m.strategies.spot_fv_balanced_compound import SpotFairValueBalancedCompoundStrategy
 from poly_btc5m.strategies.spot_fv_maker import SpotFairValueMakerStrategy
 from poly_btc5m.strategies.spot_fv_managed import SpotFairValueManagedStrategy
 from poly_btc5m.strategies.spot_fv_strict import SpotFairValueStrictStrategy
@@ -19,8 +21,10 @@ from poly_btc5m.strategies.spot_fv_strict import SpotFairValueStrictStrategy
 STRATEGY_REGISTRY: dict[str, type[BaseStrategy]] = {
     SpotFairValueStrategy.name: SpotFairValueStrategy,
     SpotFairValueActiveStrategy.name: SpotFairValueActiveStrategy,
+    SpotFairValueActiveCompoundStrategy.name: SpotFairValueActiveCompoundStrategy,
     SpotFairValueAggressiveStrategy.name: SpotFairValueAggressiveStrategy,
     SpotFairValueBalancedStrategy.name: SpotFairValueBalancedStrategy,
+    SpotFairValueBalancedCompoundStrategy.name: SpotFairValueBalancedCompoundStrategy,
     SpotFairValueManagedStrategy.name: SpotFairValueManagedStrategy,
     SpotFairValueStrictStrategy.name: SpotFairValueStrictStrategy,
     SpotFairValueMakerStrategy.name: SpotFairValueMakerStrategy,
@@ -53,8 +57,10 @@ __all__ = [
     "LeadLagBurstStrategy",
     "MakerQuoteStrategy",
     "SpotFairValueActiveStrategy",
+    "SpotFairValueActiveCompoundStrategy",
     "SpotFairValueAggressiveStrategy",
     "SpotFairValueBalancedStrategy",
+    "SpotFairValueBalancedCompoundStrategy",
     "SpotFairValueMakerStrategy",
     "SpotFairValueManagedStrategy",
     "SpotFairValueStrategy",

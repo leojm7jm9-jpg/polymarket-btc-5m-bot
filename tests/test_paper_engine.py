@@ -334,3 +334,40 @@ def test_trade_store_legacy_migration_without_action_column(tmp_path):
         assert "action" in cols_f
     finally:
         store.close()
+
+
+def test_paper_engine_compounding_does_not_truncate_above_10_usd():
+    from poly_btc5m.config import BotConfig
+    from poly_btc5m.models import MarketWindow, OrderBook, OrderIntent, OrderType, PriceLevel, Side, StrategyState
+    from poly_btc5m.risk import RiskManager
+    from poly_btc5m.sim.paper_engine import PaperExecutionEngine
+    from poly_btc5m.storage import TradeStore
+
+    cfg = BotConfig(bankroll_usd=200.0, max_per_window_usd=10.0)
+    win = MarketWindow(
+        slug="btc-updown-5m-1700002000",
+        title="Test Compound",
+        condition_id="c1",
+        up_token_id="up",
+        down_token_id="dn",
+        window_start_ts=1700002000,
+        window_end_ts=1700002300,
+    )
+    state = StrategyState(name="spot_fv_active_compound", initial_bankroll=200.0, cash_balance=400.0)
+    store = TradeStore(":memory:")
+    engine = PaperExecutionEngine({"spot_fv_active_compound": state}, RiskManager(cfg), store)
+    up_book = OrderBook(token_id="up", bids=[PriceLevel(0.49, 100)], asks=[PriceLevel(0.50, 100)])
+    dn_book = OrderBook(token_id="dn", bids=[PriceLevel(0.49, 100)], asks=[PriceLevel(0.51, 100)])
+
+    # At $400 equity, spot_fv_active_compound cap is $20.00 -> 35 shares @ $0.50 (~$17.94) must NOT truncate to $10
+    fill = engine.submit_order(
+        OrderIntent("spot_fv_active_compound", Side.UP, OrderType.TAKER_IOC, price=0.52, shares=35.0, reason="comp"),
+        win,
+        up_book,
+        dn_book,
+        now=1700002080.0,
+    )
+    assert fill is not None
+    assert fill.shares == 35.0
+    assert fill.notional > 10.0
+    store.close()
