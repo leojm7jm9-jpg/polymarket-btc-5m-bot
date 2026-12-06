@@ -125,11 +125,12 @@ class BotRunner:
             for sname, pos in positions.items():
                 up_shares = pos["up_shares"]
                 down_shares = pos["down_shares"]
-                if up_shares + down_shares <= 1e-9:
-                    continue
+                sell_proceeds = pos.get("sell_proceeds", 0.0)
                 gross_cost = pos["up_cost"] + pos["down_cost"]
+                if up_shares + down_shares <= 1e-9 and gross_cost <= 1e-9 and sell_proceeds <= 1e-9:
+                    continue
                 fees = pos["fees_paid"]
-                payout = up_shares if winner == Side.UP else down_shares
+                payout = (up_shares if winner == Side.UP else down_shares) + sell_proceeds
                 net_pnl = payout - gross_cost - fees
                 self.store.record_settlement(
                     strategy_name=sname,
@@ -178,7 +179,8 @@ class BotRunner:
                 wp.down_shares = pos["down_shares"]
                 wp.down_cost = pos["down_cost"]
                 wp.fees_paid = pos["fees_paid"]
-                state.cash_balance -= wp.total_spent
+                wp.sell_proceeds = pos.get("sell_proceeds", 0.0)
+                state.cash_balance -= (wp.up_cost + wp.down_cost + wp.fees_paid - wp.sell_proceeds)
                 state.total_fees += wp.fees_paid
             if item["window_end_ts"] <= now:
                 # Ended but Gamma has not published yet: poll in the background (no TWAP fallback).
@@ -246,7 +248,10 @@ class BotRunner:
                     pending_intents = []
                     for strat in self.strategies:
                         state = self.states[strat.name]
-                        if self.risk.check_kill_switch(state, now):
+                        if (
+                            self.risk.check_kill_switch(state, now)
+                            and state.position_for(current_window.slug).total_shares <= 1e-9
+                        ):
                             continue
                         resting = self.engine.get_resting(strat.name, current_window.slug)
                         pending_notional = sum(o.notional for o in resting)
@@ -279,7 +284,11 @@ class BotRunner:
                             post_books = {Side.UP: post_up, Side.DOWN: post_down}
                             for intent in pending_intents:
                                 strat_obj = strat_by_name.get(intent.strategy_name)
-                                if intent.order_type == OrderType.TAKER_IOC and post_btc is not None:
+                                if (
+                                    intent.order_type == OrderType.TAKER_IOC
+                                    and intent.action == "BUY"
+                                    and post_btc is not None
+                                ):
                                     if (intent.side == Side.UP and post_btc.delta_pct < 0) or (
                                         intent.side == Side.DOWN and post_btc.delta_pct > 0
                                     ):
@@ -306,7 +315,7 @@ class BotRunner:
                                 res = self.engine.submit_order(
                                     intent, current_window, post_up, post_down, exec_now
                                 )
-                                if intent.order_type == OrderType.TAKER_IOC:
+                                if intent.order_type == OrderType.TAKER_IOC and intent.action == "BUY":
                                     self._emit_taker_audit(
                                         intent=intent,
                                         strat_obj=strat_obj,
@@ -329,7 +338,7 @@ class BotRunner:
                                     intent, current_window, up_book, down_book, now
                                 )
                                 strat_obj = strat_by_name.get(intent.strategy_name)
-                                if intent.order_type == OrderType.TAKER_IOC:
+                                if intent.order_type == OrderType.TAKER_IOC and intent.action == "BUY":
                                     self._emit_taker_audit(
                                         intent=intent,
                                         strat_obj=strat_obj,

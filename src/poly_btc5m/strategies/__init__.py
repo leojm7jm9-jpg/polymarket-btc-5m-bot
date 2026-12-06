@@ -13,6 +13,7 @@ from poly_btc5m.strategies.spot_fv_active import SpotFairValueActiveStrategy
 from poly_btc5m.strategies.spot_fv_aggressive import SpotFairValueAggressiveStrategy
 from poly_btc5m.strategies.spot_fv_balanced import SpotFairValueBalancedStrategy
 from poly_btc5m.strategies.spot_fv_maker import SpotFairValueMakerStrategy
+from poly_btc5m.strategies.spot_fv_managed import SpotFairValueManagedStrategy
 from poly_btc5m.strategies.spot_fv_strict import SpotFairValueStrictStrategy
 
 STRATEGY_REGISTRY: dict[str, type[BaseStrategy]] = {
@@ -20,6 +21,7 @@ STRATEGY_REGISTRY: dict[str, type[BaseStrategy]] = {
     SpotFairValueActiveStrategy.name: SpotFairValueActiveStrategy,
     SpotFairValueAggressiveStrategy.name: SpotFairValueAggressiveStrategy,
     SpotFairValueBalancedStrategy.name: SpotFairValueBalancedStrategy,
+    SpotFairValueManagedStrategy.name: SpotFairValueManagedStrategy,
     SpotFairValueStrictStrategy.name: SpotFairValueStrictStrategy,
     SpotFairValueMakerStrategy.name: SpotFairValueMakerStrategy,
     GabagoolHedgeStrategy.name: GabagoolHedgeStrategy,
@@ -54,6 +56,7 @@ __all__ = [
     "SpotFairValueAggressiveStrategy",
     "SpotFairValueBalancedStrategy",
     "SpotFairValueMakerStrategy",
+    "SpotFairValueManagedStrategy",
     "SpotFairValueStrategy",
     "SpotFairValueStrictStrategy",
     "STRATEGY_REGISTRY",

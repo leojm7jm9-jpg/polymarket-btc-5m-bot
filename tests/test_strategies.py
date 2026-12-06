@@ -484,3 +484,81 @@ def test_v093_vol5m_storm_guard_and_sweet_spot_band():
         ),
     )
     assert SpotFairValueActiveStrategy().evaluate(underdog_ctx).orders_to_place == []
+
+
+def test_v094_spot_fv_managed_tp_and_ev_stop_loss():
+    from dataclasses import replace
+
+    from poly_btc5m.models import OrderBook, PriceLevel, WindowPosition
+    from poly_btc5m.strategies import build_strategies
+    from poly_btc5m.strategies.spot_fv_managed import SpotFairValueManagedStrategy
+
+    built = build_strategies(["spot_fv_managed"])
+    managed = built[0]
+    assert isinstance(managed, SpotFairValueManagedStrategy)
+
+    # 1. Entry parity with spot_fv_active
+    entry_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=80.0)
+    entry_ctx = replace(
+        entry_ctx,
+        btc=replace(entry_ctx.btc, momentum_60s_pct=0.0004, vol_5m_per_sqrt_sec=0.00035),
+    )
+    dec_entry = managed.evaluate(entry_ctx)
+    assert len(dec_entry.orders_to_place) == 1
+    assert dec_entry.orders_to_place[0].action == "BUY"
+
+    # 2. Take-Profit Lock: held UP @ 0.52, bid >= 0.85 triggers SELL
+    pos_up = WindowPosition(up_shares=15.0, up_cost=7.80, fees_paid=0.19)
+    tp_ctx = replace(
+        entry_ctx,
+        now=entry_ctx.window.window_start_ts + 160.0,
+        position=pos_up,
+        up_book=OrderBook(
+            token_id="u1",
+            bids=[PriceLevel(0.86, 30.0)],
+            asks=[PriceLevel(0.88, 30.0)],
+        ),
+    )
+    dec_tp = managed.evaluate(tp_ctx)
+    assert len(dec_tp.orders_to_place) == 1
+    assert dec_tp.orders_to_place[0].action == "SELL"
+    assert dec_tp.orders_to_place[0].side == Side.UP
+    assert dec_tp.orders_to_place[0].reason.startswith("tp_lock(")
+
+    # 3. EV Model-Flip Stop-Loss: spot flips down, fair_p <= 0.35, bid=0.40 >= fair_p + fee + 0.02 -> SELL
+    managed_sl = SpotFairValueManagedStrategy()
+    managed_sl._entry_ts[entry_ctx.window.slug] = entry_ctx.window.window_start_ts + 80.0
+    sl_ctx = replace(
+        entry_ctx,
+        now=entry_ctx.window.window_start_ts + 150.0,
+        btc=replace(entry_ctx.btc, spot=94800.0),
+        position=pos_up,
+        up_book=OrderBook(
+            token_id="u1",
+            bids=[PriceLevel(0.40, 30.0)],
+            asks=[PriceLevel(0.42, 30.0)],
+        ),
+    )
+    dec_sl = managed_sl.evaluate(sl_ctx)
+    assert len(dec_sl.orders_to_place) == 1
+    assert dec_sl.orders_to_place[0].action == "SELL"
+    assert dec_sl.orders_to_place[0].reason.startswith("ev_sl(")
+
+    # 4. Bad-EV panic bid (bid=0.20 < fair_p) must NOT stop-loss
+    managed_hold = SpotFairValueManagedStrategy()
+    managed_hold._entry_ts[entry_ctx.window.slug] = entry_ctx.window.window_start_ts + 80.0
+    bad_ev_ctx = replace(
+        sl_ctx,
+        btc=replace(entry_ctx.btc, spot=94920.0),  # fair_p ~ 0.33, bid=0.20 -> hold!
+        up_book=OrderBook(
+            token_id="u1",
+            bids=[PriceLevel(0.20, 30.0)],
+            asks=[PriceLevel(0.22, 30.0)],
+        ),
+    )
+    assert managed_hold.evaluate(bad_ev_ctx).orders_to_place == []
+
+    # 5. No re-entry in same window after exiting
+    exited_ctx = replace(entry_ctx, position=WindowPosition(sell_proceeds=8.4))
+    assert managed.evaluate(exited_ctx).orders_to_place == []
+    assert managed.last_skip_reason == "exited_window"

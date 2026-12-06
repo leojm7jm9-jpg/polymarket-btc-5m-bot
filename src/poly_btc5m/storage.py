@@ -117,6 +117,11 @@ class TradeStore:
             """
         )
         self._conn.commit()
+        for tbl in ("orders", "fills"):
+            cols = {r[1] for r in self._conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+            if "action" not in cols:
+                self._conn.execute(f"ALTER TABLE {tbl} ADD COLUMN action TEXT NOT NULL DEFAULT 'BUY'")
+        self._conn.commit()
 
     def record_window(self, window: MarketWindow, btc_open_price: float | None = None) -> None:
         self._conn.execute(
@@ -158,12 +163,13 @@ class TradeStore:
         status: str,
         created_at: float,
         reason: str = "",
+        action: str = "BUY",
     ) -> None:
         self._conn.execute(
             """
             INSERT OR REPLACE INTO orders
-            (order_id, strategy_name, window_slug, side, order_type, price, shares, status, created_at, updated_at, reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (order_id, strategy_name, window_slug, side, order_type, price, shares, status, created_at, updated_at, reason, action)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -177,6 +183,7 @@ class TradeStore:
                 created_at,
                 created_at,
                 reason,
+                action,
             ),
         )
         self._conn.commit()
@@ -192,8 +199,8 @@ class TradeStore:
         self._conn.execute(
             """
             INSERT OR REPLACE INTO fills
-            (fill_id, order_id, strategy_name, window_slug, side, order_type, price, shares, fee, is_maker, timestamp, reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (fill_id, order_id, strategy_name, window_slug, side, order_type, price, shares, fee, is_maker, timestamp, reason, action)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 fill.fill_id,
@@ -208,6 +215,7 @@ class TradeStore:
                 1 if fill.is_maker else 0,
                 fill.timestamp,
                 fill.reason,
+                fill.action,
             ),
         )
         self._conn.commit()
@@ -361,8 +369,10 @@ class TradeStore:
         ).fetchall()
         with open(output_path, "w", newline="", encoding="utf-8") as fh:
             writer = csv.writer(fh)
-            writer.writerow(
-                [
+            headers = (
+                list(rows[0].keys())
+                if rows
+                else [
                     "fill_id",
                     "order_id",
                     "strategy_name",
@@ -375,10 +385,12 @@ class TradeStore:
                     "is_maker",
                     "timestamp",
                     "reason",
+                    "action",
                 ]
             )
+            writer.writerow(headers)
             for r in rows:
-                writer.writerow([r[col] for col in r.keys()])
+                writer.writerow([r[col] for col in headers])
         return len(rows)
 
     def load_strategy_history(self, strategy_name: str, utc_day: str) -> dict[str, float | int]:
@@ -445,10 +457,11 @@ class TradeStore:
                 """
                 SELECT
                     f.strategy_name AS strategy_name,
-                    SUM(CASE WHEN f.side = 'UP' THEN f.shares ELSE 0.0 END) AS up_shares,
-                    SUM(CASE WHEN f.side = 'UP' THEN f.price * f.shares ELSE 0.0 END) AS up_cost,
-                    SUM(CASE WHEN f.side = 'DOWN' THEN f.shares ELSE 0.0 END) AS down_shares,
-                    SUM(CASE WHEN f.side = 'DOWN' THEN f.price * f.shares ELSE 0.0 END) AS down_cost,
+                    SUM(CASE WHEN f.side = 'UP' THEN (CASE WHEN f.action = 'SELL' THEN -f.shares ELSE f.shares END) ELSE 0.0 END) AS up_shares,
+                    SUM(CASE WHEN f.side = 'UP' AND f.action != 'SELL' THEN f.price * f.shares ELSE 0.0 END) AS up_cost,
+                    SUM(CASE WHEN f.side = 'DOWN' THEN (CASE WHEN f.action = 'SELL' THEN -f.shares ELSE f.shares END) ELSE 0.0 END) AS down_shares,
+                    SUM(CASE WHEN f.side = 'DOWN' AND f.action != 'SELL' THEN f.price * f.shares ELSE 0.0 END) AS down_cost,
+                    SUM(CASE WHEN f.action = 'SELL' THEN f.price * f.shares ELSE 0.0 END) AS sell_proceeds,
                     SUM(f.fee) AS fees_paid
                 FROM fills f
                 WHERE f.window_slug = ?
@@ -464,10 +477,11 @@ class TradeStore:
             positions: dict[str, dict[str, float]] = {}
             for r in fill_rows:
                 positions[str(r["strategy_name"])] = {
-                    "up_shares": float(r["up_shares"] or 0.0),
+                    "up_shares": max(0.0, float(r["up_shares"] or 0.0)),
                     "up_cost": float(r["up_cost"] or 0.0),
-                    "down_shares": float(r["down_shares"] or 0.0),
+                    "down_shares": max(0.0, float(r["down_shares"] or 0.0)),
                     "down_cost": float(r["down_cost"] or 0.0),
+                    "sell_proceeds": float(r["sell_proceeds"] or 0.0),
                     "fees_paid": float(r["fees_paid"] or 0.0),
                 }
             results.append(
@@ -501,8 +515,18 @@ class TradeStore:
             """
             UPDATE settlements
             SET winner = ?,
-                payout = CASE WHEN ? = 'UP' THEN up_shares ELSE down_shares END,
-                net_pnl = (CASE WHEN ? = 'UP' THEN up_shares ELSE down_shares END) - gross_cost - fees
+                payout = (CASE WHEN ? = 'UP' THEN up_shares ELSE down_shares END) + COALESCE((
+                    SELECT SUM(price * shares) FROM fills
+                    WHERE fills.window_slug = settlements.window_slug
+                      AND fills.strategy_name = settlements.strategy_name
+                      AND fills.action = 'SELL'
+                ), 0.0),
+                net_pnl = (CASE WHEN ? = 'UP' THEN up_shares ELSE down_shares END) + COALESCE((
+                    SELECT SUM(price * shares) FROM fills
+                    WHERE fills.window_slug = settlements.window_slug
+                      AND fills.strategy_name = settlements.strategy_name
+                      AND fills.action = 'SELL'
+                ), 0.0) - gross_cost - fees
             WHERE window_slug = ?
             """,
             (winner.value, winner.value, winner.value, slug),

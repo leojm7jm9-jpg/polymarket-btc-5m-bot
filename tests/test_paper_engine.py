@@ -222,3 +222,115 @@ def test_paper_taker_1tick_slippage_and_limit_rejection():
     assert engine3.last_order_status is not None
     assert engine3.last_order_status.startswith("RISK_REJECTED:")
     store.close()
+
+
+def test_paper_engine_taker_sell_execution_and_settlement(tmp_path):
+    from poly_btc5m.config import BotConfig
+    from poly_btc5m.models import MarketWindow, OrderBook, OrderIntent, OrderType, PriceLevel, Side, StrategyState
+    from poly_btc5m.risk import RiskManager
+    from poly_btc5m.sim.paper_engine import PaperExecutionEngine
+    from poly_btc5m.storage import TradeStore
+
+    db_path = tmp_path / "sell_test.db"
+    store = TradeStore(str(db_path))
+    cfg = BotConfig(sim_latency_ms=250.0, sim_slippage_ticks=1)
+    state = StrategyState(name="spot_fv_managed", initial_bankroll=200.0, cash_balance=200.0)
+    win = MarketWindow(
+        slug="btc-updown-5m-1700001000",
+        title="Sell Test",
+        condition_id="cid",
+        up_token_id="up",
+        down_token_id="dn",
+        window_start_ts=1700001000,
+        window_end_ts=1700001300,
+    )
+    store.record_window(win, btc_open_price=95000.0)
+    engine = PaperExecutionEngine(
+        {"spot_fv_managed": state},
+        RiskManager(cfg),
+        store,
+        taker_slippage_ticks=1,
+        sim_latency_ms=250.0,
+    )
+
+    up_buy_book = OrderBook(token_id="up", bids=[PriceLevel(0.49, 50)], asks=[PriceLevel(0.50, 50)])
+    dn_book = OrderBook(token_id="dn", bids=[PriceLevel(0.49, 50)], asks=[PriceLevel(0.51, 50)])
+    buy_fill = engine.submit_order(
+        OrderIntent("spot_fv_managed", Side.UP, OrderType.TAKER_IOC, price=0.52, shares=10.0, reason="entry"),
+        win,
+        up_buy_book,
+        dn_book,
+        now=1700001080.0,
+    )
+    assert buy_fill is not None
+    assert buy_fill.price == 0.51  # 0.50 + 1 tick slip
+    assert buy_fill.action == "BUY"
+
+    # Slippage rejection on SELL: bid VWAP 0.85 >= limit 0.85, but -1t = 0.84 < limit 0.85
+    tp_book = OrderBook(token_id="up", bids=[PriceLevel(0.85, 20)], asks=[PriceLevel(0.87, 20)])
+    slipped_sell = engine.submit_order(
+        OrderIntent("spot_fv_managed", Side.UP, OrderType.TAKER_IOC, price=0.85, shares=10.0, reason="tp", action="SELL"),
+        win,
+        tp_book,
+        dn_book,
+        now=1700001120.0,
+    )
+    assert slipped_sell is None
+    assert engine.last_order_status == "UNFILLED_SLIPPED"
+
+    # Full exit SELL succeeds at 0.85 - 1t = 0.84 even if halted
+    state.halted = True
+    state.halt_reason = "daily_loss_limit"
+    sell_fill = engine.submit_order(
+        OrderIntent("spot_fv_managed", Side.UP, OrderType.TAKER_IOC, price=0.83, shares=10.0, reason="tp", action="SELL"),
+        win,
+        tp_book,
+        dn_book,
+        now=1700001125.0,
+    )
+    assert sell_fill is not None
+    assert sell_fill.action == "SELL"
+    assert sell_fill.price == 0.84
+    assert state.position_for(win.slug).up_shares == 0.0
+    assert state.position_for(win.slug).sell_proceeds == 8.4
+
+    # Settle window (DOWN wins, but we already sold UP for 8.40 -> cash must equal 200 + net_pnl)
+    expected_net = round(8.4 - buy_fill.notional - buy_fill.fee - sell_fill.fee, 6)
+    engine.settle_window(win, Side.DOWN, now=1700001310.0)
+    assert round(state.cash_balance - 200.0, 6) == expected_net
+    assert state.rounds_traded == 1
+    assert state.rounds_won == 1
+
+    # Verify correct_window_winner preserves sell_proceeds
+    updated = store.correct_window_winner(win.slug, Side.UP)
+    assert updated == 1
+    lb = store.get_leaderboard()[0]
+    assert round(lb.net_pnl, 6) == expected_net
+    store.close()
+
+
+def test_trade_store_legacy_migration_without_action_column(tmp_path):
+    import sqlite3
+    from poly_btc5m.storage import TradeStore
+
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE windows (slug TEXT PRIMARY KEY, title TEXT, condition_id TEXT, up_token_id TEXT, down_token_id TEXT, window_start_ts INTEGER, window_end_ts INTEGER, btc_open_price REAL, winner TEXT, resolved_at REAL);
+        CREATE TABLE orders (order_id TEXT PRIMARY KEY, strategy_name TEXT NOT NULL, window_slug TEXT NOT NULL, side TEXT NOT NULL, order_type TEXT NOT NULL, price REAL NOT NULL, shares REAL NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL, reason TEXT);
+        CREATE TABLE fills (fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, strategy_name TEXT NOT NULL, window_slug TEXT NOT NULL, side TEXT NOT NULL, order_type TEXT NOT NULL, price REAL NOT NULL, shares REAL NOT NULL, fee REAL NOT NULL, is_maker INTEGER NOT NULL, timestamp REAL NOT NULL, reason TEXT);
+        CREATE TABLE settlements (id INTEGER PRIMARY KEY AUTOINCREMENT, strategy_name TEXT NOT NULL, window_slug TEXT NOT NULL, winner TEXT NOT NULL, up_shares REAL NOT NULL, down_shares REAL NOT NULL, gross_cost REAL NOT NULL, fees REAL NOT NULL, payout REAL NOT NULL, net_pnl REAL NOT NULL, settled_at REAL NOT NULL, UNIQUE(strategy_name, window_slug));
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = TradeStore(str(db_path))
+    try:
+        cols_o = {r[1] for r in store._conn.execute("PRAGMA table_info(orders)").fetchall()}
+        cols_f = {r[1] for r in store._conn.execute("PRAGMA table_info(fills)").fetchall()}
+        assert "action" in cols_o
+        assert "action" in cols_f
+    finally:
+        store.close()

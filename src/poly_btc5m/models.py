@@ -148,6 +148,31 @@ class OrderBook:
             return 0.0, 0.0
         return filled, total_cost / filled
 
+    def simulate_sell_depth(self, shares: float) -> tuple[float, float]:
+        """Walk sorted bids (desc) to compute fillable shares and VWAP proceeds per share.
+
+        Returns (filled_shares, vwap_price). If no bid liquidity exists, returns (0.0, 0.0).
+        """
+        if shares <= 0 or not self.bids:
+            return 0.0, 0.0
+
+        remaining = shares
+        filled = 0.0
+        total_proceeds = 0.0
+        for lvl in self.bids:
+            take = min(remaining, lvl.size)
+            if take <= 0:
+                continue
+            filled += take
+            total_proceeds += take * lvl.price
+            remaining -= take
+            if remaining <= 1e-9:
+                break
+
+        if filled <= 0:
+            return 0.0, 0.0
+        return filled, total_proceeds / filled
+
 
 @dataclass(frozen=True)
 class BtcSnapshot:
@@ -182,6 +207,7 @@ class OrderIntent:
     shares: float
     reason: str = ""
     min_exec_price: float | None = None
+    action: Literal["BUY", "SELL"] = "BUY"
 
 
 @dataclass
@@ -220,6 +246,7 @@ class Fill:
     is_maker: bool
     timestamp: float
     reason: str = ""
+    action: Literal["BUY", "SELL"] = "BUY"
 
     @property
     def notional(self) -> float:
@@ -239,6 +266,7 @@ class WindowPosition:
     down_shares: float = 0.0
     down_cost: float = 0.0
     fees_paid: float = 0.0
+    sell_proceeds: float = 0.0
 
     @property
     def avg_up_price(self) -> float | None:
@@ -262,13 +290,29 @@ class WindowPosition:
     def total_shares(self) -> float:
         return self.up_shares + self.down_shares
 
+    @property
+    def has_activity(self) -> bool:
+        return (
+            self.total_shares > 1e-9
+            or self.up_cost > 1e-9
+            or self.down_cost > 1e-9
+            or self.sell_proceeds > 1e-9
+        )
+
     def apply_fill(self, fill: Fill) -> None:
-        if fill.side == Side.UP:
-            self.up_shares += fill.shares
-            self.up_cost += fill.notional
+        if fill.action == "SELL":
+            if fill.side == Side.UP:
+                self.up_shares = max(0.0, self.up_shares - fill.shares)
+            else:
+                self.down_shares = max(0.0, self.down_shares - fill.shares)
+            self.sell_proceeds += fill.notional
         else:
-            self.down_shares += fill.shares
-            self.down_cost += fill.notional
+            if fill.side == Side.UP:
+                self.up_shares += fill.shares
+                self.up_cost += fill.notional
+            else:
+                self.down_shares += fill.shares
+                self.down_cost += fill.notional
         self.fees_paid += fill.fee
 
     def payout_for_winner(self, winner: Side) -> float:

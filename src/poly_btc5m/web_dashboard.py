@@ -29,6 +29,7 @@ from poly_btc5m.strategies.base import estimate_up_probability
 logger = logging.getLogger(__name__)
 
 DEFAULT_ACTIVE_STRATEGIES = (
+    "spot_fv_managed",
     "spot_fv_aggressive",
     "spot_fv_active",
     "spot_fv_balanced",
@@ -622,6 +623,9 @@ def build_dashboard_payload(
             fill_counts: dict[str, tuple[int, int]] = {}
             open_pos_by_strat: dict[str, dict[str, float]] = {}
             if has_fills:
+                has_action_col = "action" in {
+                    r[1] for r in conn.execute("PRAGMA table_info(fills)").fetchall()
+                }
                 for r in conn.execute(
                     """
                     SELECT
@@ -638,8 +642,23 @@ def build_dashboard_payload(
                     )
 
                 # Unsettled open positions (fills whose (strategy_name, window_slug) is not settled)
-                open_rows = conn.execute(
+                if has_action_col:
+                    open_sql = """
+                    SELECT
+                        f.strategy_name,
+                        SUM(CASE WHEN f.side = 'UP' THEN (CASE WHEN f.action = 'SELL' THEN -f.shares ELSE f.shares END) ELSE 0.0 END) AS up_shares,
+                        SUM(CASE WHEN f.side = 'DOWN' THEN (CASE WHEN f.action = 'SELL' THEN -f.shares ELSE f.shares END) ELSE 0.0 END) AS down_shares,
+                        SUM(CASE WHEN f.action = 'SELL' THEN -(f.price * f.shares) + f.fee ELSE (f.price * f.shares) + f.fee END) AS total_cost
+                    FROM fills f
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM settlements s
+                        WHERE s.strategy_name = f.strategy_name
+                          AND s.window_slug = f.window_slug
+                    )
+                    GROUP BY f.strategy_name
                     """
+                else:
+                    open_sql = """
                     SELECT
                         f.strategy_name,
                         SUM(CASE WHEN f.side = 'UP' THEN f.shares ELSE 0.0 END) AS up_shares,
@@ -653,18 +672,19 @@ def build_dashboard_payload(
                     )
                     GROUP BY f.strategy_name
                     """
-                ).fetchall()
+                open_rows = conn.execute(open_sql).fetchall()
                 for r in open_rows:
                     open_pos_by_strat[str(r["strategy_name"])] = {
-                        "up_shares": round(_safe_float(r["up_shares"]), 2),
-                        "down_shares": round(_safe_float(r["down_shares"]), 2),
-                        "cost": round(_safe_float(r["total_cost"]), 2),
+                        "up_shares": round(max(0.0, _safe_float(r["up_shares"])), 2),
+                        "down_shares": round(max(0.0, _safe_float(r["down_shares"])), 2),
+                        "cost": round(max(0.0, _safe_float(r["total_cost"])), 2),
                     }
 
+                action_expr = "action" if has_action_col else "'BUY' AS action"
                 recent_f_rows = conn.execute(
-                    """
+                    f"""
                     SELECT fill_id, strategy_name, window_slug, side, order_type,
-                           price, shares, fee, is_maker, timestamp, reason
+                           price, shares, fee, is_maker, timestamp, reason, {action_expr}
                     FROM fills
                     ORDER BY timestamp DESC
                     LIMIT 25
@@ -683,6 +703,7 @@ def build_dashboard_payload(
                         "is_maker": bool(r["is_maker"]),
                         "timestamp": _safe_float(r["timestamp"]),
                         "reason": str(r["reason"] or ""),
+                        "action": str(r["action"] or "BUY"),
                     }
                     for r in recent_f_rows
                 ]
@@ -1358,7 +1379,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <td class="mono">${fmtTime(f.timestamp)}</td>
           <td class="mono">${f.strategy_name}</td>
           <td><span class="pill ${f.side === "UP" ? "up" : "down"}">${f.side}</span></td>
-          <td><span class="pill ${f.is_maker ? "maker" : "taker"}">${f.is_maker ? "MAKER" : "TAKER"}</span></td>
+          <td>${f.action === "SELL" ? '<span class="pill warn">SELL</span> ' : ''}<span class="pill ${f.is_maker ? "maker" : "taker"}">${f.is_maker ? "MAKER" : "TAKER"}</span></td>
           <td class="num mono">$${f.price.toFixed(3)}</td>
           <td class="num mono">${f.shares.toFixed(2)}</td>
           <td class="num mono">$${f.fee.toFixed(3)}</td>

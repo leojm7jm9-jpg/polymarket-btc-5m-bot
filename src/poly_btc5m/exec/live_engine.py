@@ -141,7 +141,7 @@ class LiveExecutionEngine:
         now: float,
     ) -> RestingOrder | None:
         from py_clob_client.clob_types import OrderArgs, OrderType as ClobOrderType
-        from py_clob_client.order_builder.constants import BUY
+        from py_clob_client.order_builder.constants import BUY, SELL
 
         state = self.states[intent.strategy_name]
         resting = self.get_resting(intent.strategy_name, window.slug)
@@ -154,7 +154,7 @@ class LiveExecutionEngine:
         order_args = OrderArgs(
             price=clean.price,
             size=clean.shares,
-            side=BUY,
+            side=SELL if clean.action == "SELL" else BUY,
             token_id=token_id,
         )
         signed = self._client.create_order(order_args)
@@ -176,6 +176,7 @@ class LiveExecutionEngine:
             status="SUBMITTED_LIVE",
             created_at=now,
             reason=clean.reason,
+            action=clean.action,
         )
         ro = RestingOrder(
             order_id=order_id,

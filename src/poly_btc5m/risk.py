@@ -62,6 +62,36 @@ class RiskManager:
         now: float,
     ) -> RiskDecision:
         """Validate and normalize an OrderIntent against all guardrails."""
+        if intent.action == "SELL":
+            pos = state.position_for(window.slug)
+            held = pos.up_shares if intent.side.value == "UP" else pos.down_shares
+            if held <= 1e-9:
+                return RiskDecision(approved=False, reason="no_position_to_sell")
+
+            price = round_to_tick(intent.price, window.tick_size, mode="nearest")
+            shares = round(min(intent.shares, held), 2)
+            if shares < 0.01:
+                return RiskDecision(approved=False, reason=f"below_min_sell_shares ({shares})")
+
+            min_shares = max(self.config.min_order_shares, window.order_min_size)
+            if (held - shares) > 0.01 and shares < min_shares:
+                return RiskDecision(
+                    approved=False,
+                    reason=f"below_min_shares ({shares} < {min_shares})",
+                )
+
+            sanitized = OrderIntent(
+                strategy_name=intent.strategy_name,
+                side=intent.side,
+                order_type=intent.order_type,
+                price=price,
+                shares=shares,
+                reason=intent.reason,
+                min_exec_price=intent.min_exec_price,
+                action="SELL",
+            )
+            return RiskDecision(approved=True, reason="ok", sanitized_intent=sanitized)
+
         if self.check_kill_switch(state, now):
             return RiskDecision(approved=False, reason=f"halted: {state.halt_reason}")
 
@@ -106,5 +136,6 @@ class RiskManager:
             shares=shares,
             reason=intent.reason,
             min_exec_price=intent.min_exec_price,
+            action="BUY",
         )
         return RiskDecision(approved=True, reason="ok", sanitized_intent=sanitized)

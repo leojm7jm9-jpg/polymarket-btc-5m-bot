@@ -110,6 +110,9 @@ class PaperExecutionEngine:
         now: float,
     ) -> Fill | None:
         """Consume actual sorted ask levels up to intent.shares & intent.price ceiling."""
+        if intent.action == "SELL":
+            return self._execute_taker_sell_ioc(order_id, intent, state, window, book, now)
+
         if (
             intent.min_exec_price is not None
             and book.best_ask is not None
@@ -263,6 +266,138 @@ class PaperExecutionEngine:
         )
         return fill
 
+    def _execute_taker_sell_ioc(
+        self,
+        order_id: str,
+        intent: OrderIntent,
+        state: StrategyState,
+        window: MarketWindow,
+        book: OrderBook,
+        now: float,
+    ) -> Fill | None:
+        """Consume actual sorted bid levels down to intent.price floor with adverse slippage."""
+        pos = state.position_for(window.slug)
+        held = pos.up_shares if intent.side == Side.UP else pos.down_shares
+        target_shares = round(min(intent.shares, held), 2)
+        if target_shares <= 0.0:
+            self.last_order_status = "NO_POSITION"
+            return None
+
+        eligible_levels = [lvl for lvl in book.bids if lvl.price >= intent.price - 1e-9]
+        if not eligible_levels:
+            self.last_order_status = "UNFILLED_IOC"
+            self.store.record_order(
+                order_id=order_id,
+                strategy_name=intent.strategy_name,
+                window_slug=window.slug,
+                side=intent.side,
+                order_type=intent.order_type,
+                price=intent.price,
+                shares=target_shares,
+                status="UNFILLED_IOC",
+                created_at=now,
+                reason=intent.reason,
+                action="SELL",
+            )
+            return None
+
+        remaining = target_shares
+        filled = 0.0
+        notional = 0.0
+        for lvl in eligible_levels:
+            take = min(remaining, lvl.size)
+            if take <= 0:
+                continue
+            filled += take
+            notional += take * lvl.price
+            remaining -= take
+            if remaining <= 1e-9:
+                break
+
+        min_shares = max(self.risk.config.min_order_shares, window.order_min_size)
+        if filled < min_shares and (held - filled) > 0.01:
+            self.last_order_status = "PARTIAL_BELOW_MIN"
+            self.store.record_order(
+                order_id=order_id,
+                strategy_name=intent.strategy_name,
+                window_slug=window.slug,
+                side=intent.side,
+                order_type=intent.order_type,
+                price=intent.price,
+                shares=target_shares,
+                status="PARTIAL_BELOW_MIN",
+                created_at=now,
+                reason=intent.reason,
+                action="SELL",
+            )
+            return None
+
+        if filled <= 0.0:
+            self.last_order_status = "UNFILLED_IOC"
+            return None
+
+        vwap = notional / filled
+        slip = self.taker_slippage_ticks * window.tick_size
+        fill_price = max(0.01, round(vwap - slip, 6))
+        if fill_price < intent.price - 1e-9:
+            self.last_order_status = "UNFILLED_SLIPPED"
+            self.store.record_order(
+                order_id=order_id,
+                strategy_name=intent.strategy_name,
+                window_slug=window.slug,
+                side=intent.side,
+                order_type=intent.order_type,
+                price=fill_price,
+                shares=target_shares,
+                status="UNFILLED_SLIPPED",
+                created_at=now,
+                reason=intent.reason,
+                action="SELL",
+            )
+            return None
+
+        filled = round(filled, 2)
+        fee = calculate_fee(filled, fill_price, is_maker=False, schedule=window.fee_schedule)
+        fill_reason = intent.reason
+        if self.taker_slippage_ticks > 0 or self.sim_latency_ms > 0:
+            sim_tag = f"sim={int(round(self.sim_latency_ms))}ms+{self.taker_slippage_ticks}t"
+            fill_reason = f"{intent.reason}|{sim_tag}" if intent.reason else sim_tag
+
+        self.last_order_status = "FILLED"
+        self.store.record_order(
+            order_id=order_id,
+            strategy_name=intent.strategy_name,
+            window_slug=window.slug,
+            side=intent.side,
+            order_type=intent.order_type,
+            price=fill_price,
+            shares=filled,
+            status="FILLED",
+            created_at=now,
+            reason=fill_reason,
+            action="SELL",
+        )
+        fill = Fill(
+            fill_id=uuid.uuid4().hex[:12],
+            order_id=order_id,
+            strategy_name=intent.strategy_name,
+            window_slug=window.slug,
+            side=intent.side,
+            order_type=intent.order_type,
+            price=fill_price,
+            shares=filled,
+            fee=fee,
+            is_maker=False,
+            timestamp=now,
+            reason=fill_reason,
+            action="SELL",
+        )
+        self._apply_fill(state, fill)
+        self._log_event(
+            f"[TAKER SELL] {intent.strategy_name} SELL {filled:.1f} {intent.side.value} @ {fill_price:.3f} (fee ${fee:.3f})"
+        )
+        return fill
+
     def _post_maker_limit(
         self,
         order_id: str,
@@ -407,7 +542,10 @@ class PaperExecutionEngine:
         return fills
 
     def _apply_fill(self, state: StrategyState, fill: Fill) -> None:
-        state.cash_balance -= fill.total_cash_out
+        if fill.action == "SELL":
+            state.cash_balance += fill.notional - fill.fee
+        else:
+            state.cash_balance -= fill.total_cash_out
         state.total_fees += fill.fee
         if fill.is_maker:
             state.maker_fills += 1
@@ -422,15 +560,16 @@ class PaperExecutionEngine:
         self.cancel_all_for_window(window.slug, now)
         for name, state in self.states.items():
             pos = state.positions.get(window.slug)
-            if pos is None or pos.total_shares <= 1e-9:
+            if pos is None or not pos.has_activity:
                 continue
 
-            payout = pos.payout_for_winner(winner)
+            expiry_payout = pos.payout_for_winner(winner)
+            payout = expiry_payout + pos.sell_proceeds
             gross_cost = pos.up_cost + pos.down_cost
             gross_pnl = payout - gross_cost
             net_pnl = gross_pnl - pos.fees_paid
 
-            state.cash_balance += payout
+            state.cash_balance += expiry_payout
             state.realized_gross_pnl += gross_pnl
             self.risk.refresh_utc_day(state, now)
             state.daily_realized_pnl += net_pnl

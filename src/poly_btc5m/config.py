@@ -19,6 +19,7 @@ class BotConfig(BaseModel):
     min_order_shares: float = Field(default=5.0, ge=1.0)
     strategies: list[str] = Field(
         default_factory=lambda: [
+            "spot_fv_managed",
             "spot_fv_aggressive",
             "spot_fv_active",
             "spot_fv_balanced",
@@ -47,7 +48,7 @@ class BotConfig(BaseModel):
 
         raw_strats = os.getenv(
             "STRATEGIES",
-            "spot_fv_aggressive,spot_fv_active,spot_fv_balanced,spot_fv",
+            "spot_fv_managed,spot_fv_aggressive,spot_fv_active,spot_fv_balanced,spot_fv",
         )
         strategies = [s.strip() for s in raw_strats.split(",") if s.strip()]
 
