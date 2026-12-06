@@ -36,7 +36,7 @@ class SpotFairValueManagedStrategy(SpotFairValueStrategy):
             min_delta_pct=0.0005,
             open_warmup_sec=60.0,
             reentry_cooldown_sec=15.0,
-            cooldown_sec=12.0,
+            cooldown_sec=60.0,
             max_entries_per_window=1,
             z_scale=1.0,
             require_momentum_agree=True,

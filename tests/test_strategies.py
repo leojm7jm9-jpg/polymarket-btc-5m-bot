@@ -612,3 +612,34 @@ def test_v095_compounding_strategies_sizing_and_cap():
     assert dec_fixed.orders_to_place[0].shares * dec_fixed.orders_to_place[0].price <= 10.5
     assert dec_act.orders_to_place[0].shares > dec_fixed.orders_to_place[0].shares
     assert dec_bal.orders_to_place[0].shares * dec_bal.orders_to_place[0].price > 10.0
+
+
+def test_v096_final_60s_twap_lock_cutoff():
+    from dataclasses import replace
+
+    from poly_btc5m.strategies.spot_fv_active_compound import SpotFairValueActiveCompoundStrategy
+    from poly_btc5m.strategies.spot_fv_aggressive import SpotFairValueAggressiveStrategy
+    from poly_btc5m.strategies.spot_fv_balanced_compound import SpotFairValueBalancedCompoundStrategy
+    from poly_btc5m.strategies.spot_fv_managed import SpotFairValueManagedStrategy
+
+    late_ctx = _ctx(btc_spot=95170.0, btc_open=95000.0, up_ask=0.52, down_ask=0.49, elapsed=250.0)
+    late_ctx = replace(
+        late_ctx,
+        btc=replace(late_ctx.btc, momentum_60s_pct=0.0004, vol_5m_per_sqrt_sec=0.00035),
+    )
+
+    for strat in (
+        SpotFairValueActiveStrategy(),
+        SpotFairValueBalancedStrategy(),
+        SpotFairValueAggressiveStrategy(),
+        SpotFairValueManagedStrategy(),
+        SpotFairValueActiveCompoundStrategy(),
+        SpotFairValueBalancedCompoundStrategy(),
+    ):
+        assert strat.evaluate(late_ctx).orders_to_place == []
+        assert strat.last_skip_reason == "end_cooldown"
+
+    # Control spot_fv remains untouched and still evaluates/trades in final 60s
+    ctrl_ctx = _ctx(btc_spot=95085.0, btc_open=95000.0, up_ask=0.58, down_ask=0.43, elapsed=250.0)
+    ctrl = SpotFairValueStrategy()
+    assert len(ctrl.evaluate(ctrl_ctx).orders_to_place) == 1
