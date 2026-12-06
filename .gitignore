@@ -11,4 +11,5 @@ data/*_cache.json
 data/live_status.json
 logs/
 *.csv
+*.jsonl
 .DS_Store

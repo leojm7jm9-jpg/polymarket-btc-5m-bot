@@ -188,12 +188,20 @@ class BtcSnapshot:
     binance_velocity_10s_pct: float = 0.0
     momentum_60s_pct: float = 0.0
     vol_5m_per_sqrt_sec: float | None = None
+    rsi_14: float | None = None
+    bb_pct_b: float | None = None
 
     @property
     def delta_pct(self) -> float:
         if self.window_open <= 0:
             return 0.0
         return (self.spot - self.window_open) / self.window_open
+
+    @property
+    def twap_delta_pct(self) -> float:
+        if self.window_open <= 0:
+            return 0.0
+        return (self.twap_60s - self.window_open) / self.window_open
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,7 @@ from poly_btc5m.feeds.btc_spot import BtcSpotFeed
 from poly_btc5m.feeds.clob_ws import ClobOrderBookFeed
 from poly_btc5m.feeds.gamma import GammaClient, current_window_start_ts
 from poly_btc5m.models import BtcSnapshot, Fill, MarketWindow, OrderBook, OrderIntent, OrderType, Side, StrategyState
+from poly_btc5m.recorder import MarketSnapshotRecorder
 from poly_btc5m.risk import RiskManager
 from poly_btc5m.sim.paper_engine import PaperExecutionEngine
 from poly_btc5m.storage import TradeStore
@@ -82,6 +83,11 @@ class BotRunner:
         self._audit_attempt_counts: dict[tuple[str, str], int] = {}
         self._audit_exchange_health: dict[str, dict[str, dict[str, float | int]]] = {}
         self._last_status_write_ts: float = 0.0
+        self.recorder: MarketSnapshotRecorder | None = (
+            MarketSnapshotRecorder(config.ticks_path, min_interval_sec=1.0)
+            if (config.mode == "paper" and config.record_ticks and config.ticks_path)
+            else None
+        )
         # Gamma usually resolves within ~1 minute; keep polling well beyond that before any fallback.
         self.resolution_poll_sec: float = 10.0
         self.resolution_max_wait_sec: float = 900.0
@@ -94,6 +100,8 @@ class BotRunner:
         await self.clob_feed.close()
         await self.btc_feed.close()
         await self.gamma.close()
+        if self.recorder is not None:
+            self.recorder.close()
         self.store.close()
 
     def _record_net_event(self, message: str) -> None:
@@ -241,6 +249,8 @@ class BotRunner:
                 down_book = self.clob_feed.get_book(Side.DOWN)
 
                 if btc is not None and up_book is not None and down_book is not None:
+                    if self.recorder is not None:
+                        self.recorder.record_tick(now, current_window, btc, up_book, down_book)
                     if self.config.mode == "paper":
                         up_trades = self.clob_feed.pop_recent_trades(Side.UP)
                         down_trades = self.clob_feed.pop_recent_trades(Side.DOWN)

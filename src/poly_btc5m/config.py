@@ -52,6 +52,8 @@ class BotConfig(BaseModel):
         default_factory=lambda: dict(DEFAULT_COMPOUNDING_RULES)
     )
     db_path: str = "data/trades.db"
+    ticks_path: str = "data/btc5m_ticks_v09.jsonl"
+    record_ticks: bool = True
     loop_interval_sec: float = Field(default=1.0, ge=0.2)
     tui_refresh_hz: float = Field(default=2.0, gt=0.0)
     sim_latency_ms: float = Field(default=250.0, ge=0.0)
@@ -90,6 +92,8 @@ class BotConfig(BaseModel):
             min_order_shares=float(os.getenv("MIN_ORDER_SHARES", "5.0")),
             strategies=strategies,
             db_path=os.getenv("DB_PATH", "data/trades.db"),
+            ticks_path=os.getenv("TICKS_PATH", "data/btc5m_ticks_v09.jsonl"),
+            record_ticks=os.getenv("RECORD_TICKS", "true").strip().lower() not in {"0", "false", "no"},
             sim_latency_ms=float(os.getenv("SIM_LATENCY_MS", "250.0")),
             sim_slippage_ticks=int(os.getenv("SIM_SLIPPAGE_TICKS", "1")),
             private_key=os.getenv("POLYMARKET_PRIVATE_KEY") or None,

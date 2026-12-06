@@ -14,6 +14,7 @@ from collections import deque
 import httpx
 import websockets
 
+from poly_btc5m.indicators import compute_rsi_and_bb_pct_b
 from poly_btc5m.models import BtcSnapshot
 
 logger = logging.getLogger(__name__)
@@ -220,6 +221,7 @@ class BtcSpotFeed:
         # Never mix ticks from the previous 5m window into the current window's TWAP
         twap = self._compute_twap(now, horizon_sec=60.0, min_ts=float(window_start_ts))
         vol = self._compute_realized_vol()
+        rsi_14, bb_pct_b = compute_rsi_and_bb_pct_b(self._minute_closes, now, self._current_price)
         w_open = self._window_opens.get(window_start_ts)
         if w_open is None:
             w_open = self._current_price
@@ -236,6 +238,8 @@ class BtcSpotFeed:
             binance_velocity_10s_pct=self._compute_binance_velocity(now, lookback_sec=10.0),
             momentum_60s_pct=self._compute_momentum_60s(now),
             vol_5m_per_sqrt_sec=self._compute_vol_5m(),
+            rsi_14=rsi_14,
+            bb_pct_b=bb_pct_b,
         )
 
     def _update_basis(self, binance_px: float, usd_px: float) -> float:
