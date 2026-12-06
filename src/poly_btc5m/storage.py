@@ -409,11 +409,18 @@ class TradeStore:
                         THEN net_pnl
                         ELSE 0.0
                     END
-                ) AS daily_realized_pnl
+                ) AS daily_realized_pnl,
+                MAX(
+                    CASE
+                        WHEN strftime('%Y-%m-%d', settled_at, 'unixepoch') = ?
+                        THEN settled_at
+                        ELSE 0.0
+                    END
+                ) AS last_daily_settled_at
             FROM settlements
             WHERE strategy_name = ?
             """,
-            (utc_day, strategy_name),
+            (utc_day, utc_day, strategy_name),
         ).fetchone()
 
         f_row = self._conn.execute(
@@ -434,6 +441,7 @@ class TradeStore:
             "total_fees": float((s_row["total_fees"] if s_row else 0.0) or 0.0),
             "net_pnl": float((s_row["net_pnl"] if s_row else 0.0) or 0.0),
             "daily_realized_pnl": float((s_row["daily_realized_pnl"] if s_row else 0.0) or 0.0),
+            "last_daily_settled_at": float((s_row["last_daily_settled_at"] if s_row else 0.0) or 0.0),
             "maker_fills": int((f_row["maker_fills"] if f_row else 0) or 0),
             "taker_fills": int((f_row["taker_fills"] if f_row else 0) or 0),
         }

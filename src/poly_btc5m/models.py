@@ -336,6 +336,8 @@ class StrategyState:
     taker_fills: int = 0
     halted: bool = False
     halt_reason: str = ""
+    halt_until: float = 0.0
+    halt_baseline_pnl: float = 0.0
     positions: dict[str, WindowPosition] = field(default_factory=dict)
 
     @property

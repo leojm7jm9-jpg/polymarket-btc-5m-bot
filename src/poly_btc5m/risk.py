@@ -56,19 +56,55 @@ class RiskManager:
         if state.daily_utc_day != day:
             state.daily_utc_day = day
             state.daily_realized_pnl = 0.0
-            if state.halted and "daily_loss_limit" in state.halt_reason:
+            state.halt_until = 0.0
+            state.halt_baseline_pnl = 0.0
+            if state.halted and "daily_loss" in state.halt_reason:
                 state.halted = False
                 state.halt_reason = ""
 
     def check_kill_switch(self, state: StrategyState, now: float) -> bool:
-        """Trigger halt if daily realized PnL hits -daily_loss_limit_usd (scaled for compounding)."""
+        """Two-tier kill-switch: 90m cooldown at -daily_loss_limit, full-day lock at 2x extreme limit."""
         self.refresh_utc_day(state, now)
         hard_limit = abs(self.config.daily_loss_limit_usd) * self._risk_scale(state)
-        if state.daily_realized_pnl <= -hard_limit:
+        extreme_limit = hard_limit * self.config.extreme_daily_loss_multiplier
+
+        # Tier 2: Extreme daily safety cap (full-day lock until UTC rollover)
+        if state.daily_realized_pnl <= -extreme_limit:
             state.halted = True
+            state.halt_until = 0.0
             state.halt_reason = (
-                f"daily_loss_limit ({state.daily_realized_pnl:.2f} <= -{hard_limit:.2f})"
+                f"extreme_daily_loss_limit ({state.daily_realized_pnl:.2f} <= -{extreme_limit:.2f})"
             )
+            return True
+
+        # Timed 90m cooldown expiry check
+        if state.halted and state.halt_until > 0.0:
+            if now < state.halt_until:
+                return True
+            state.halted = False
+            state.halt_reason = ""
+            state.halt_until = 0.0
+            state.halt_baseline_pnl = min(0.0, state.daily_realized_pnl)
+
+        # Ratchet baseline upward during recovery so a fresh -hard_limit drop re-triggers cooldown
+        if not state.halted and state.daily_realized_pnl > state.halt_baseline_pnl:
+            state.halt_baseline_pnl = min(0.0, state.daily_realized_pnl)
+
+        # Tier 1: Regular halt (90-minute cooldown)
+        segment_pnl = state.daily_realized_pnl - state.halt_baseline_pnl
+        if not state.halted and segment_pnl <= -hard_limit:
+            state.halted = True
+            if self.config.halt_cooldown_sec > 0.0:
+                state.halt_until = now + self.config.halt_cooldown_sec
+                mins = int(round(self.config.halt_cooldown_sec / 60.0))
+                state.halt_reason = (
+                    f"daily_loss_limit ({segment_pnl:.2f} <= -{hard_limit:.2f}, cooldown {mins}m)"
+                )
+            else:
+                state.halt_until = 0.0
+                state.halt_reason = (
+                    f"daily_loss_limit ({state.daily_realized_pnl:.2f} <= -{hard_limit:.2f})"
+                )
             return True
         return state.halted
 

@@ -161,6 +161,9 @@ class BotRunner:
             state.taker_fills = int(hist["taker_fills"])
             state.daily_utc_day = utc_day
             state.daily_realized_pnl = float(hist["daily_realized_pnl"])
+            last_daily_ts = float(hist.get("last_daily_settled_at") or 0.0)
+            if last_daily_ts > 0.0 and last_daily_ts < now:
+                self.risk.check_kill_switch(state, last_daily_ts)
             self.risk.check_kill_switch(state, now)
 
         # Re-attach positions whose window is in progress or not yet resolved, so they get settled.
@@ -478,6 +481,7 @@ class BotRunner:
                     s.name: {
                         "halted": bool(self.states[s.name].halted),
                         "halt_reason": self.states[s.name].halt_reason,
+                        "halt_rem_sec": max(0, int(self.states[s.name].halt_until - now)),
                         "window_cap_usd": round(
                             self.risk.effective_max_per_window_usd(s.name, self.states[s.name]), 2
                         ),

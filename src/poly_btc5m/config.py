@@ -34,6 +34,8 @@ class BotConfig(BaseModel):
     bankroll_usd: float = Field(default=200.0, gt=0.0)
     max_per_window_usd: float = Field(default=10.0, gt=0.0)
     daily_loss_limit_usd: float = Field(default=25.0, gt=0.0)
+    halt_cooldown_sec: float = Field(default=5400.0, ge=0.0)
+    extreme_daily_loss_multiplier: float = Field(default=2.0, ge=1.0)
     min_order_shares: float = Field(default=5.0, ge=1.0)
     strategies: list[str] = Field(
         default_factory=lambda: [
@@ -83,6 +85,8 @@ class BotConfig(BaseModel):
             bankroll_usd=float(os.getenv("BANKROLL_USD", "200.0")),
             max_per_window_usd=float(os.getenv("MAX_PER_WINDOW_USD", "10.0")),
             daily_loss_limit_usd=float(os.getenv("DAILY_LOSS_LIMIT_USD", "25.0")),
+            halt_cooldown_sec=float(os.getenv("HALT_COOLDOWN_SEC", "5400.0")),
+            extreme_daily_loss_multiplier=float(os.getenv("EXTREME_DAILY_LOSS_MULTIPLIER", "2.0")),
             min_order_shares=float(os.getenv("MIN_ORDER_SHARES", "5.0")),
             strategies=strategies,
             db_path=os.getenv("DB_PATH", "data/trades.db"),
