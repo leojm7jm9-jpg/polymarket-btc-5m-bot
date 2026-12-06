@@ -25,6 +25,7 @@ from poly_btc5m.feeds.gamma import GammaClient, current_window_start_ts
 from poly_btc5m.models import BtcSnapshot, Fill, MarketWindow, OrderBook, OrderIntent, OrderType, Side, StrategyState
 from poly_btc5m.recorder import MarketSnapshotRecorder
 from poly_btc5m.risk import RiskManager
+from poly_btc5m.shocks import ShockEventCollector
 from poly_btc5m.sim.paper_engine import PaperExecutionEngine
 from poly_btc5m.storage import TradeStore
 from poly_btc5m.strategies import build_strategies
@@ -80,6 +81,7 @@ class BotRunner:
         self._settlement_tasks: set[asyncio.Task[None]] = set()
         self._scheduled_settlement_slugs: set[str] = set()
         self.audit = AuditLogger("logs")
+        self.shocks = ShockEventCollector("logs/shock_events.jsonl")
         self._audit_attempt_counts: dict[tuple[str, str], int] = {}
         self._audit_exchange_health: dict[str, dict[str, dict[str, float | int]]] = {}
         self._last_status_write_ts: float = 0.0
@@ -102,6 +104,7 @@ class BotRunner:
         await self.gamma.close()
         if self.recorder is not None:
             self.recorder.close()
+        self.shocks.close()
         self.store.close()
 
     def _record_net_event(self, message: str) -> None:
@@ -251,6 +254,10 @@ class BotRunner:
                 if btc is not None and up_book is not None and down_book is not None:
                     if self.recorder is not None:
                         self.recorder.record_tick(now, current_window, btc, up_book, down_book)
+                    ex_spr = self.btc_feed.get_audit_telemetry(now).get("exchange_spread_bps")
+                    self.shocks.on_tick(
+                        now, current_window, btc, up_book, down_book, exchange_spread_bps=ex_spr
+                    )
                     if self.config.mode == "paper":
                         up_trades = self.clob_feed.pop_recent_trades(Side.UP)
                         down_trades = self.clob_feed.pop_recent_trades(Side.DOWN)
@@ -476,6 +483,17 @@ class BotRunner:
             if isinstance(self.engine, PaperExecutionEngine):
                 self.engine.settle_window(window, winner, now)
             self._emit_round_audit(window, close_snapshot, winner)
+            try:
+                strat_pnls = {
+                    str(r["strategy_name"]): float(r["net_pnl"])
+                    for r in self.store._conn.execute(
+                        "SELECT strategy_name, net_pnl FROM settlements WHERE window_slug = ?",
+                        (window.slug,),
+                    ).fetchall()
+                }
+            except Exception:
+                strat_pnls = {}
+            self.shocks.on_window_resolved(window.slug, winner, strategy_pnls=strat_pnls)
 
     def _write_live_status(self, window_slug: str, now: float) -> None:
         if (now - self._last_status_write_ts) < 2.0:
@@ -499,6 +517,7 @@ class BotRunner:
                     }
                     for s in self.strategies
                 },
+                "recent_shocks": self.shocks.recent_summary(limit=10),
             }
             tmp_path = data_dir / "live_status.json.tmp"
             out_path = data_dir / "live_status.json"
