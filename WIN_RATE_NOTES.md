@@ -102,3 +102,9 @@
 - **Last 50 Windows**: `spot_fv` `1/1 (+$7.65)`, `spot_fv_aggressive` `2/3 (+$7.36)`, `spot_fv_balanced` `1/2 (-$1.73)`, `spot_fv_balanced_compound` `1/2 (-$1.93)`, `spot_fv_active` `1/2 (-$2.16)`, `spot_fv_managed` `1/2 (-$5.07)`, `spot_fv_active_compound` `0/1 (-$8.98)`.
 - **Overall**: `spot_fv` `+$121.88` (85r), `spot_fv_balanced` `+$87.33` (51r), `spot_fv_active` `+$36.45` (91r), `spot_fv_aggressive` `-$3.48` (58r), `spot_fv_balanced_compound` `-$5.91` (13r), `spot_fv_managed` `-$6.66` (18r), `spot_fv_active_compound` `-$25.67` (10r).
 - **Audit**: Oracle mismatch `2.6%` (`17/653`), `spot_fv` calibration drift `-0.4%`.
+
+## 717-Round Review Checkpoint (`v0.9.9`, 2026-12-07 13:16 HKT)
+- **Decision**: Case A (Healthy — all 7 active strategies profitable across both the last 60 windows and last 150 windows, 0 HALTED; no restart required).
+- **Last 60 Windows (`#657..#717`)**: `spot_fv_managed` `4/4 (+$16.45)`, `spot_fv_balanced` `2/2 (+$11.63)`, `spot_fv_aggressive` `2/2 (+$11.59)`, `spot_fv_active` `3/4 (+$8.41)`, `spot_fv_balanced_compound` `2/2 (+$8.01)`, `spot_fv` `1/1 (+$6.24)`, `spot_fv_active_compound` `3/4 (+$4.61)`.
+- **Overall (`717r`)**: `spot_fv` `+$128.12` (58/86, PF `1.50`), `spot_fv_balanced` `+$98.96` (37/53, PF `1.79`), `spot_fv_active` `+$44.86` (57/95, PF `1.13`), `spot_fv_managed` `+$9.79` (15/22, PF `1.19`), `spot_fv_aggressive` `+$8.11` (35/60, PF `1.03`), `spot_fv_balanced_compound` `+$2.09` (9/15, PF `1.05`), `spot_fv_active_compound` `-$21.06` (7/14, recovering).
+- **Audit**: Oracle mismatch `2.7%` (`19/714`), `spot_fv` calibration drift **`+0.0%`** (`62.8%` vs `62.8%` across 78 fills). Next target: `767` rounds.
