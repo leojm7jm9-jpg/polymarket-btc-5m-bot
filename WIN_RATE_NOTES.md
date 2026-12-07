@@ -115,6 +115,11 @@
 - **Overall (`776r`)**: `spot_fv_balanced` **`+$119.81`** (`40/56`, `71.4%`, PF `1.95`), `spot_fv` **`+$118.96`** (`58/87`, PF `1.45`), `spot_fv_active` `+$69.66` (`60/98`, PF `1.20`), `spot_fv_aggressive` `+$33.27` (`38/63`, PF `1.14`), `spot_fv_managed` `+$26.44` (`18/25`, `72.0%`, PF `1.52`), `spot_fv_balanced_compound` `+$21.84` (`12/18`, PF `1.52`), `spot_fv_active_compound` `+$0.96` (`10/17`, PF `1.02`, turned positive).
 - **Audit**: Calibration drift remains tight (`spot_fv` `-0.9%`, `spot_fv_managed` `-0.3%`, `spot_fv_balanced` `-1.3%`). Next target: `826` rounds.
 
+## 884-Round Review Checkpoint (`v0.9.9`, 2026-12-08 03:16 HKT)
+- **Decision**: Case A (Healthy — all v0.9.3+ upgraded strategies profitable over `#829..#884`; only unfiltered frozen control `spot_fv` hit 90m daily cooldown `-30.17 <= -25.00`; no restart required).
+- **Last 56 Windows (`#829..#884`)**: `spot_fv_managed` **`5/6 (+$12.67, PF 2.27)`**, `spot_fv_aggressive` `4/6 (+$11.46)`, `spot_fv_active` `4/6 (+$7.83)`, `spot_fv_balanced` `3/5 (+$1.20)`, `spot_fv_active_compound` `4/6 (-$1.63)`, `spot_fv_balanced_compound` `3/5 (-$6.58)`, `spot_fv` `2/5 (-$16.48)`.
+- **Overall (`884r`)**: `spot_fv_balanced` **`+$135.13`** (`46/65`, `70.8%`, PF `1.90`, drift `+0.3%`), `spot_fv` `+$91.71` (`61/95`, PF `1.29`), `spot_fv_active` `+$75.93` (`66/108`), `spot_fv_aggressive` `+$71.66` (`46/74`), `spot_fv_managed` **`+$48.99`** (`26/35`, `74.3%`, PF `1.77`, drift `-0.5%`), `spot_fv_balanced_compound` `+$30.80` (`18/27`, PF `1.44`), `spot_fv_active_compound` `-$3.12` (`16/27`). Next target: `934` rounds.
+
 ## 828-Round Review Checkpoint (`v0.9.9`, 2026-12-07 22:36 HKT)
 - **Decision**: Case A (Healthy — `spot_fv_balanced` leads at `+$133.92` (`71.7%`, PF `2.00`), 0 HALTED; no restart required).
 - **Last 52 Windows (`#777..#828`)**: `spot_fv_aggressive` `4/5 (+$26.92)`, `spot_fv_balanced_compound` `3/4 (+$15.53)`, `spot_fv_balanced` `3/4 (+$14.11)`, `spot_fv_managed` `3/4 (+$9.88)`, `spot_fv_active` `2/4 (-$1.56)`, `spot_fv_active_compound` `2/4 (-$2.44)`, `spot_fv` `1/3 (-$10.76)`.
