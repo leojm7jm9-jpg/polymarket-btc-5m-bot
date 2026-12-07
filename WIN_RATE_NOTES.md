@@ -114,3 +114,9 @@
 - **Last 59 Windows (`#718..#776`)**: `spot_fv_aggressive` `3/3 (+$25.17)`, `spot_fv_active` `3/3 (+$24.80)`, `spot_fv_active_compound` `3/3 (+$22.02)`, `spot_fv_balanced` `3/3 (+$20.85)`, `spot_fv_balanced_compound` `3/3 (+$19.75)`, `spot_fv_managed` `3/3 (+$16.65)`, `spot_fv` `0/1 (-$9.16)`.
 - **Overall (`776r`)**: `spot_fv_balanced` **`+$119.81`** (`40/56`, `71.4%`, PF `1.95`), `spot_fv` **`+$118.96`** (`58/87`, PF `1.45`), `spot_fv_active` `+$69.66` (`60/98`, PF `1.20`), `spot_fv_aggressive` `+$33.27` (`38/63`, PF `1.14`), `spot_fv_managed` `+$26.44` (`18/25`, `72.0%`, PF `1.52`), `spot_fv_balanced_compound` `+$21.84` (`12/18`, PF `1.52`), `spot_fv_active_compound` `+$0.96` (`10/17`, PF `1.02`, turned positive).
 - **Audit**: Calibration drift remains tight (`spot_fv` `-0.9%`, `spot_fv_managed` `-0.3%`, `spot_fv_balanced` `-1.3%`). Next target: `826` rounds.
+
+## 828-Round Review Checkpoint (`v0.9.9`, 2026-12-07 22:36 HKT)
+- **Decision**: Case A (Healthy — `spot_fv_balanced` leads at `+$133.92` (`71.7%`, PF `2.00`), 0 HALTED; no restart required).
+- **Last 52 Windows (`#777..#828`)**: `spot_fv_aggressive` `4/5 (+$26.92)`, `spot_fv_balanced_compound` `3/4 (+$15.53)`, `spot_fv_balanced` `3/4 (+$14.11)`, `spot_fv_managed` `3/4 (+$9.88)`, `spot_fv_active` `2/4 (-$1.56)`, `spot_fv_active_compound` `2/4 (-$2.44)`, `spot_fv` `1/3 (-$10.76)`.
+- **Overall (`828r`)**: `spot_fv_balanced` **`+$133.92`** (`43/60`, PF `2.00`), `spot_fv` `+$108.19` (`59/90`, PF `1.38`), `spot_fv_active` `+$68.10`, `spot_fv_aggressive` `+$60.20`, `spot_fv_balanced_compound` `+$37.38` (`15/22`, PF `1.73`), `spot_fv_managed` `+$36.32` (`21/29`, `72.4%`, PF `1.68`), `spot_fv_active_compound` `-$1.49`.
+- **Audit**: Calibration drift tight (`spot_fv_balanced` `+0.4%`, `spot_fv_aggressive` `+0.8%`, `spot_fv_managed` `-1.9%`). Next target: `878` rounds.
