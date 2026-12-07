@@ -96,3 +96,9 @@
 - **Last 50 Windows**: `spot_fv` `3/3 (+$24.26)`, `spot_fv_active` `3/3 (+$23.71)`, `spot_fv_balanced` `3/3 (+$18.96)`, `spot_fv_balanced_compound` `3/3 (+$17.44)`, `spot_fv_managed` `3/3 (+$15.60)`, `spot_fv_aggressive` `3/4 (+$13.89)`, `spot_fv_active_compound` `1/1 (+$7.17)`.
 - **Overall**: `spot_fv` `+$114.24` (84r), `spot_fv_balanced` `+$89.06` (49r), `spot_fv_active` `+$38.61` (89r), `spot_fv_managed` `-$1.59` (16r), `spot_fv_balanced_compound` `-$3.99` (11r), `spot_fv_aggressive` `-$10.84` (55r), `spot_fv_active_compound` `-$16.69` (9r).
 - **Audit**: Oracle mismatch `2.4%` (`14/593`), `spot_fv` calibration drift `-0.9%` (`61.8%` vs `62.7%`).
+
+## 656-Round Review Checkpoint (`v0.9.9`, 2026-12-07 08:15 HKT)
+- **Decision**: Case A (Healthy — low trade volume in last 50w, `spot_fv` & `spot_fv_aggressive` positive; no restart required).
+- **Last 50 Windows**: `spot_fv` `1/1 (+$7.65)`, `spot_fv_aggressive` `2/3 (+$7.36)`, `spot_fv_balanced` `1/2 (-$1.73)`, `spot_fv_balanced_compound` `1/2 (-$1.93)`, `spot_fv_active` `1/2 (-$2.16)`, `spot_fv_managed` `1/2 (-$5.07)`, `spot_fv_active_compound` `0/1 (-$8.98)`.
+- **Overall**: `spot_fv` `+$121.88` (85r), `spot_fv_balanced` `+$87.33` (51r), `spot_fv_active` `+$36.45` (91r), `spot_fv_aggressive` `-$3.48` (58r), `spot_fv_balanced_compound` `-$5.91` (13r), `spot_fv_managed` `-$6.66` (18r), `spot_fv_active_compound` `-$25.67` (10r).
+- **Audit**: Oracle mismatch `2.6%` (`17/653`), `spot_fv` calibration drift `-0.4%`.
